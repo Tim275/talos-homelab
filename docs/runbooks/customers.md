@@ -1,6 +1,6 @@
 # Kunden
 
-Bestellungen liegen in `kubernetes/customers/<env>/`, die APIs kommen als Paket `crossplane-apis` (siehe `crossplane/README.md`).
+Bestellungen liegen in `kubernetes/customers/<env>/`, die APIs kommen als Paket `crossplane-apis` (siehe `crossplane-apis/README.md`).
 
 ```bash
 kubectl get configuration,configurationrevision,functions
@@ -97,7 +97,7 @@ kubectl describe configurationrevision
 
 - Pull-Fehler → `ghcr.io/tim275/talos-homelab/crossplane-apis` erreichbar und öffentlich?
 - `cannot initialize dependency graph … node … already exists` → zwei Functions oder Provider mit derselben Quelle. Der Resolver legt ein Duplikat `crossplane-contrib-<paket>` an, wenn die Configuration Abhängigkeiten selbst auflöst (crossplane#7880). Prüfen: `kubectl get configuration crossplane-apis -o jsonpath='{.spec.skipDependencyResolution}'` muss `true` sein (#450). Dann die Duplikate löschen (`kubectl get functions,providers`, alles mit Präfix `crossplane-contrib-` und ohne Argo-Tracking), nach etwa 2 min sind alle Pakete Healthy.
-- Function-Versionen in `overlays/<env>/functions.yaml` müssen die Mindestversionen in `crossplane/crossplane.yaml` erfüllen; geprüft wird das wegen `skipDependencyResolution` nur noch per `crossplane render` in der CI.
+- Function-Versionen in `overlays/<env>/functions.yaml` müssen die Mindestversionen in `crossplane-apis/crossplane.yaml` erfüllen; geprüft wird das wegen `skipDependencyResolution` nur noch per `crossplane render` in der CI.
 
 ## Löschen hängt
 
