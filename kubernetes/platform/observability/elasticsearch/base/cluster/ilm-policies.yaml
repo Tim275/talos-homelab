@@ -52,6 +52,7 @@ spec:
             - -c
             - |
               set -e
+              umask 077; export CURL_HOME=/tmp; printf 'user = "elastic:%s"\n' "$ES_PASSWORD" > /tmp/.curlrc
 
               ES_URL="https://production-cluster-es-http.elastic-system.svc.cluster.local:9200"
 
@@ -60,7 +61,7 @@ spec:
               echo "=============================================="
 
               echo "Waiting for Elasticsearch cluster..."
-              until curl -sk -u "elastic:${ES_PASSWORD}" "${ES_URL}/_cluster/health" | grep -q '"status":"green\|yellow"'; do
+              until curl -sk "${ES_URL}/_cluster/health" | grep -q '"status":"green\|yellow"'; do
                 sleep 10
               done
               echo "Elasticsearch is ready!"
@@ -69,7 +70,7 @@ spec:
               # Phases: Hot(7d) Warm(30d) Cold(90d) Delete(365d)
               echo ""
               echo "[1/5] Creating ILM policy: logs-critical (90 days)"
-              curl -sk -X PUT -u "elastic:${ES_PASSWORD}" \
+              curl -sk -X PUT \
                 "${ES_URL}/_ilm/policy/logs-critical" \
                 -H 'Content-Type: application/json' \
                 -d '{
@@ -111,7 +112,7 @@ spec:
               # Phases: Hot(7d) Warm(14d) Cold(30d) Delete(90d)
               echo ""
               echo "[2/5] Creating ILM policy: logs-standard (30 days)"
-              curl -sk -X PUT -u "elastic:${ES_PASSWORD}" \
+              curl -sk -X PUT \
                 "${ES_URL}/_ilm/policy/logs-standard" \
                 -H 'Content-Type: application/json' \
                 -d '{
@@ -154,7 +155,7 @@ spec:
               # Phases: Hot(3d) Warm(7d) Delete(90d)
               echo ""
               echo "[3/5] Creating ILM policy: logs-operational (30 days)"
-              curl -sk -X PUT -u "elastic:${ES_PASSWORD}" \
+              curl -sk -X PUT \
                 "${ES_URL}/_ilm/policy/logs-operational" \
                 -H 'Content-Type: application/json' \
                 -d '{
@@ -190,7 +191,7 @@ spec:
               # Phases: Hot(1d) Delete(7d)
               echo ""
               echo "[4/5] Creating ILM policy: logs-debug (7 days)"
-              curl -sk -X PUT -u "elastic:${ES_PASSWORD}" \
+              curl -sk -X PUT \
                 "${ES_URL}/_ilm/policy/logs-debug" \
                 -H 'Content-Type: application/json' \
                 -d '{
@@ -219,7 +220,7 @@ spec:
               # Phases: Hot(1d) Delete(7d)
               echo ""
               echo "[5/5] Creating ILM policy: traces-short (7 days)"
-              curl -sk -X PUT -u "elastic:${ES_PASSWORD}" \
+              curl -sk -X PUT \
                 "${ES_URL}/_ilm/policy/traces-short" \
                 -H 'Content-Type: application/json' \
                 -d '{
@@ -259,7 +260,7 @@ spec:
                 "oms-errors-90d" "oms-logs-30d" "vector-logs-30d" "metrics-logs-14d"
               do
                 echo "  Deleting: $policy"
-                curl -sk -X DELETE -u "elastic:${ES_PASSWORD}" \
+                curl -sk -X DELETE \
                   "${ES_URL}/_ilm/policy/$policy" 2>/dev/null || true
               done
               echo " - Legacy policies cleaned up!"
@@ -272,7 +273,7 @@ spec:
                 "vector-logs" "logs"
               do
                 echo "  Deleting: $template"
-                curl -sk -X DELETE -u "elastic:${ES_PASSWORD}" \
+                curl -sk -X DELETE \
                   "${ES_URL}/_index_template/$template" 2>/dev/null || true
               done
               echo " - Legacy templates cleaned up!"
@@ -281,7 +282,7 @@ spec:
               echo "[8/9] Creating index templates with ILM policy mapping..."
 
               # NOTE: number_of_replicas=1 (3-node cluster, single-loss-safe).
-              curl -sk -X PUT -u "elastic:${ES_PASSWORD}" \
+              curl -sk -X PUT \
                 "${ES_URL}/_index_template/logs-critical-template" \
                 -H 'Content-Type: application/json' \
                 -d '{
@@ -312,7 +313,7 @@ spec:
                 }'
               echo "  - logs-critical-template (365d retention)"
 
-              curl -sk -X PUT -u "elastic:${ES_PASSWORD}" \
+              curl -sk -X PUT \
                 "${ES_URL}/_index_template/logs-warn-template" \
                 -H 'Content-Type: application/json' \
                 -d '{
@@ -343,7 +344,7 @@ spec:
                 }'
               echo "  - logs-warn-template (90d retention)"
 
-              curl -sk -X PUT -u "elastic:${ES_PASSWORD}" \
+              curl -sk -X PUT \
                 "${ES_URL}/_index_template/logs-info-template" \
                 -H 'Content-Type: application/json' \
                 -d '{
@@ -374,7 +375,7 @@ spec:
                 }'
               echo "  - logs-info-template (30d retention)"
 
-              curl -sk -X PUT -u "elastic:${ES_PASSWORD}" \
+              curl -sk -X PUT \
                 "${ES_URL}/_index_template/logs-debug-template" \
                 -H 'Content-Type: application/json' \
                 -d '{
@@ -405,7 +406,7 @@ spec:
                 }'
               echo "  - logs-debug-template (7d retention)"
 
-              curl -sk -X PUT -u "elastic:${ES_PASSWORD}" \
+              curl -sk -X PUT \
                 "${ES_URL}/_index_template/jaeger-span-template" \
                 -H 'Content-Type: application/json' \
                 -d '{
@@ -489,7 +490,7 @@ spec:
                 }'
               echo "  - jaeger-span-template (no ILM - Jaeger managed)"
 
-              curl -sk -X PUT -u "elastic:${ES_PASSWORD}" \
+              curl -sk -X PUT \
                 "${ES_URL}/_index_template/jaeger-service-template" \
                 -H 'Content-Type: application/json' \
                 -d '{

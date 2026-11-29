@@ -48,18 +48,22 @@ spec:
                       key: elastic
                 - name: RETENTION_DAYS
                   value: "7"
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
               command:
                 - /bin/sh
                 - -c
                 - |
                   set -e
+                  umask 077; export CURL_HOME=/tmp; printf 'user = "elastic:%s"\n' "$ES_PASSWORD" > /tmp/.curlrc
                   echo "=== Jaeger Index Cleanup ==="
                   echo "Retention: $RETENTION_DAYS days"
                   echo ""
 
                   CUTOFF_EPOCH=$(($(date +%s) - RETENTION_DAYS * 86400))
 
-                  INDICES=$(curl -sk -u "elastic:${ES_PASSWORD}" \
+                  INDICES=$(curl -sk \
                     "${ES_URL}/_cat/indices/jaeger-*?h=index" 2>/dev/null | sort -u)
 
                   if [ -z "$INDICES" ]; then
@@ -79,7 +83,7 @@ spec:
 
                     if [ "$IDX_EPOCH" -lt "$CUTOFF_EPOCH" ]; then
                       echo "  ✗ DELETE $idx (older than $RETENTION_DAYS days)"
-                      curl -sk -X DELETE -u "elastic:${ES_PASSWORD}" \
+                      curl -sk -X DELETE \
                         "${ES_URL}/$idx" 2>/dev/null || true
                       DELETED=$((DELETED + 1))
                     else
@@ -92,3 +96,6 @@ spec:
                   echo "=== Summary ==="
                   echo "Deleted: $DELETED"
                   echo "Kept:    $KEPT"
+          volumes:
+            - name: tmp
+              emptyDir: {}

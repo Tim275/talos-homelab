@@ -73,13 +73,14 @@ spec:
             - -c
             - |
               set -e
+              umask 077; export CURL_HOME=/tmp; printf 'user = "elastic:%s"\n' "$ELASTIC_PASSWORD" > /tmp/.curlrc
               KIBANA_URL="http://production-kibana-kb-http.elastic-system.svc.cluster.local:5601"
 
               echo "=== Tier-0 Kibana Data Views Bootstrap ==="
               echo "Waiting for Kibana to be ready..."
 
               for i in $(seq 1 30); do
-                if curl -s -k -u "elastic:${ELASTIC_PASSWORD}" "${KIBANA_URL}/api/status" | grep -q '"level":"available"'; then
+                if curl -s -k "${KIBANA_URL}/api/status" | grep -q '"level":"available"'; then
                   echo "Kibana is ready!"
                   break
                 fi
@@ -89,14 +90,14 @@ spec:
 
               echo ""
               echo "Step 1: Deleting existing data views..."
-              EXISTING=$(curl -s -u "elastic:${ELASTIC_PASSWORD}" \
+              EXISTING=$(curl -s \
                 -H "kbn-xsrf: true" \
                 "${KIBANA_URL}/api/saved_objects/_find?type=index-pattern&per_page=300" 2>/dev/null || echo '{}')
 
               echo "$EXISTING" | grep -o '"id":"[^"]*"' | sed 's/"id":"//g' | sed 's/"//g' | sort -u | while read id; do
                 if [ -n "$id" ]; then
                   echo "  Deleting: $id"
-                  curl -s -o /dev/null -X DELETE -u "elastic:${ELASTIC_PASSWORD}" \
+                  curl -s -o /dev/null -X DELETE \
                     -H "kbn-xsrf: true" \
                     "${KIBANA_URL}/api/saved_objects/index-pattern/${id}?force=true" 2>/dev/null || true
                 fi
@@ -106,7 +107,6 @@ spec:
               echo "Step 2: Importing Tier-0 Data Views..."
               RESULT=$(curl -s -k -X POST "${KIBANA_URL}/api/saved_objects/_import?overwrite=true" \
                 -H "kbn-xsrf: true" \
-                -u "elastic:${ELASTIC_PASSWORD}" \
                 -F file=@/config/data-views.ndjson)
 
               echo "$RESULT"
@@ -116,7 +116,6 @@ spec:
               curl -s -k -X POST "${KIBANA_URL}/api/data_views/default" \
                 -H "kbn-xsrf: true" \
                 -H "Content-Type: application/json" \
-                -u "elastic:${ELASTIC_PASSWORD}" \
                 -d '{"data_view_id":"ops-all-logs","force":true}'
 
               echo ""
