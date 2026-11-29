@@ -18,7 +18,7 @@ Crossplane itself, the functions and the RBAC for the compositions live in
 ## Release
 
 - Pull request: the `crossplane-apis` workflow renders every example, validates the output against the XRDs and builds the package.
-- Merge to main with changes in `crossplane/`: the workflow pushes the next patch version and tags it `crossplane-apis/v<version>`.
+- Merge to main with changes in `crossplane-apis/`: the workflow pushes the next patch version and tags it `crossplane-apis/v<version>`.
 - Renovate bumps `overlays/<env>/configuration.yaml`: staging merges itself, prod waits for review.
 
 Render and validate locally (needs Docker):
@@ -26,7 +26,7 @@ Render and validate locally (needs Docker):
 ```bash
 crossplane composition render --include-full-xr examples/customer.yaml apis/customer/composition.yaml \
   ../kubernetes/platform/automation/crossplane/overlays/prod/functions.yaml \
-  --required-resources examples/environmentconfig.yaml --crossplane-version v2.4.3 > /tmp/customer.yaml
+  --required-resources examples/environmentconfig.yaml --crossplane-version v2.5.0 > /tmp/customer.yaml
 crossplane resource validate apis /tmp/customer.yaml
 ```
 
