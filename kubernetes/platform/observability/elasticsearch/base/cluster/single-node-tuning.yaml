@@ -48,14 +48,14 @@ spec:
             - -c
             - |
               set -e
+              umask 077; export CURL_HOME=/tmp; printf 'user = "elastic:%s"\n' "$ES_PASSWORD" > /tmp/.curlrc
               ES="https://production-cluster-es-http.elastic-system.svc.cluster.local:9200"
-              AUTH="elastic:${ES_PASSWORD}"
 
               echo "Waiting for Elasticsearch..."
-              until curl -sk -u "$AUTH" "$ES/_cluster/health" | grep -q '"status":"\(green\|yellow\)"'; do sleep 5; done
+              until curl -sk "$ES/_cluster/health" | grep -q '"status":"\(green\|yellow\)"'; do sleep 5; done
 
               echo "==> Cluster settings: disk watermarks (single-node tighter thresholds)"
-              curl -sk -u "$AUTH" -X PUT "$ES/_cluster/settings" \
+              curl -sk -X PUT "$ES/_cluster/settings" \
                 -H 'Content-Type: application/json' -d '{
                   "persistent": {
                     "cluster.routing.allocation.disk.threshold_enabled": true,
@@ -68,13 +68,13 @@ spec:
 
               echo "==> Force replicas=0 on all indices incl. data stream backing indices"
               echo "    (single-node cluster: replicas can't allocate on 1 node -> 0 keeps it GREEN)"
-              curl -sk -u "$AUTH" -X PUT "$ES/*/_settings?expand_wildcards=all" \
+              curl -sk -X PUT "$ES/*/_settings?expand_wildcards=all" \
                 -H 'Content-Type: application/json' -d '{
                   "index": { "number_of_replicas": 0 }
                 }'
               echo
 
               echo "==> Cluster health"
-              curl -sk -u "$AUTH" "$ES/_cluster/health?pretty"
+              curl -sk "$ES/_cluster/health?pretty"
               echo
               echo "Done."

@@ -38,12 +38,13 @@ spec:
             - -c
             - |
               set -e
+              umask 077; export CURL_HOME=/tmp; printf 'user = "elastic:%s"\n' "$ELASTIC_PASSWORD" > /tmp/.curlrc
 
               echo " Elasticsearch S3 Snapshot Repository Registration"
               echo "===================================================="
 
               echo "⏳ Waiting for Elasticsearch to be ready..."
-              until curl -sk -u "elastic:$ELASTIC_PASSWORD" \
+              until curl -sk \
                 "https://production-cluster-es-http.elastic-system.svc.cluster.local:9200/_cluster/health" \
                 | grep -q '"status":"green\|yellow"'; do
                 echo "Waiting for Elasticsearch cluster health..."
@@ -61,7 +62,7 @@ spec:
 
               echo " Registering S3 snapshot repository..."
 
-              curl -sk -X PUT -u "elastic:$ELASTIC_PASSWORD" \
+              curl -sk -X PUT \
                 -H "Content-Type: application/json" \
                 "https://production-cluster-es-http.elastic-system.svc.cluster.local:9200/_snapshot/ceph-s3-snapshots" \
                 -d "{
@@ -82,14 +83,14 @@ spec:
               echo " Snapshot repository registered successfully!"
 
               echo " Verifying snapshot repository..."
-              curl -sk -X POST -u "elastic:$ELASTIC_PASSWORD" \
+              curl -sk -X POST \
                 "https://production-cluster-es-http.elastic-system.svc.cluster.local:9200/_snapshot/ceph-s3-snapshots/_verify"
 
               echo ""
               echo " Repository verification complete!"
               echo ""
               echo " Repository info:"
-              curl -sk -u "elastic:$ELASTIC_PASSWORD" \
+              curl -sk \
                 "https://production-cluster-es-http.elastic-system.svc.cluster.local:9200/_snapshot/ceph-s3-snapshots"
 
               echo ""
