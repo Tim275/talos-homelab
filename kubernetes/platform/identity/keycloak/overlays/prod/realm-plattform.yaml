@@ -2,6 +2,7 @@ realm: plattform
 displayName: "Plattform"
 attributes:
   frontendUrl: "https://iam.timourhomelab.org"
+  adminEventsExpiration: "7776000" # 90d
 enabled: true
 sslRequired: external
 registrationAllowed: false
@@ -13,7 +14,7 @@ rememberMe: true
 verifyEmail: true # Email-verify required after first login
 passwordPolicy: "length(15) and maxLength(64) and notUsername and notEmail"
 bruteForceProtected: true
-failureFactor: 3
+failureFactor: 30
 waitIncrementSeconds: 900
 maxFailureWaitSeconds: 900
 quickLoginCheckMilliSeconds: 1000
@@ -261,6 +262,14 @@ clientScopes:
           access.token.claim: "true"
           userinfo.token.claim: "false"
 components:
+  org.keycloak.keys.KeyProvider:
+    - name: rsa-2026-11
+      providerId: rsa-generated
+      subComponents: {}
+      config:
+        priority: ["50"] # raise above 100 to sign
+        keySize: ["2048"]
+        algorithm: ["RS256"]
   org.keycloak.storage.UserStorageProvider:
     - name: lldap-federation
       providerId: ldap
@@ -301,6 +310,7 @@ components:
             config:
               groups.dn: ["ou=groups,dc=homelab,dc=local"]
               group.name.ldap.attribute: ["cn"]
+              groups.ldap.filter: ["(!(cn=lldap_*))"]
               group.object.classes: ["groupOfUniqueNames"]
               membership.attribute.type: ["DN"]
               membership.ldap.attribute: ["member"]
@@ -333,7 +343,7 @@ components:
         editMode: ["UNSYNCED"]
         syncRegistrations: ["false"]
         importEnabled: ["true"]
-        cachePolicy: ["NO_CACHE"] # KC v25-bug workaround
+        cachePolicy: ["NO_CACHE"] # deleted LDAP users drop out at once
         batchSizeForSync: ["1000"]
         fullSyncPeriod: ["86400"]
         changedSyncPeriod: ["-1"]
