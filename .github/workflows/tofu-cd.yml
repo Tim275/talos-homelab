@@ -101,6 +101,7 @@ jobs:
     env:
       TF_ENCRYPTION: ${{ matrix.module == 'netbird' && secrets.TF_ENCRYPTION_NETBIRD || matrix.module == 'harbor' && secrets.TF_ENCRYPTION_HARBOR || matrix.module == 'state' && secrets.TF_ENCRYPTION_STATE || secrets.TF_ENCRYPTION_UPTIME_KUMA }}
     strategy:
+      fail-fast: false
       matrix:
         module: ${{ fromJSON(needs.changes.outputs.matrix) }}
     steps:
@@ -138,7 +139,8 @@ jobs:
         working-directory: tofu/stacks/${{ matrix.module }}
         run: |
           set -euo pipefail
-          H=$(tofu show -json tfplan | jq -S -c '.resource_changes // []' | sha256sum | cut -d' ' -f1)
+          out=$("$GITHUB_WORKSPACE/.github/scripts/plan-hash.sh" tfplan)
+          H=${out%% *}
           echo "hash=$H" >> "$GITHUB_OUTPUT"
           echo "Plan-Hash: $H"
 
@@ -173,6 +175,7 @@ jobs:
       group: tofu-apply-${{ matrix.module }}
       cancel-in-progress: false # laufenden apply nie abbrechen
     strategy:
+      fail-fast: false
       matrix:
         module: ${{ fromJSON(needs.changes.outputs.matrix) }}
     steps:
@@ -205,7 +208,8 @@ jobs:
         run: |
           set -euo pipefail
           tofu plan -input=false -no-color -lock-timeout=5m -out=tfplan
-          H=$(tofu show -json tfplan | jq -S -c '.resource_changes // []' | sha256sum | cut -d' ' -f1)
+          out=$("$GITHUB_WORKSPACE/.github/scripts/plan-hash.sh" tfplan)
+          H=${out%% *}
           echo "hash=$H" >> "$GITHUB_OUTPUT"
           echo "Plan-Hash beim apply: $H"
 
