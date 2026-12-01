@@ -1,6 +1,6 @@
 #!/bin/bash
 # Run on msa2 after central-openbao-config.sh. Daily Raft snapshot of the central OpenBao to Azure.
-# OFFSITE_SAS_URL comes from: tofu -chdir=tofu/stacks/state output -raw offsite_sas_url
+# OFFSITE_SAS_URL: see docs/runbooks/storage.md
 set -euo pipefail
 
 id=1060

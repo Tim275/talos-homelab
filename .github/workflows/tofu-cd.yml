@@ -217,11 +217,14 @@ jobs:
           script: |
             const mod = '${{ matrix.module }}';
             const applyHash = '${{ steps.replan.outputs.hash }}';
+            const missing = (msg) => context.eventName === 'push'
+              ? core.setFailed(msg)
+              : core.warning(`${msg} — apply laeuft weiter.`);
             const { data: prs } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
               owner: context.repo.owner, repo: context.repo.repo, commit_sha: context.sha,
             });
             if (prs.length === 0) {
-              core.warning(`Kein PR zu ${context.sha} gefunden — Hash nicht pruefbar, apply laeuft weiter.`);
+              missing(`Kein PR zu ${context.sha} gefunden, Hash nicht pruefbar`);
               return;
             }
             const { data: comments } = await github.rest.issues.listComments({
@@ -230,7 +233,7 @@ jobs:
             const c = comments.find(x => x.body.includes(`tofu plan — \`${mod}\``));
             const m = c && c.body.match(/plan-hash: `([a-f0-9]{64})`/);
             if (!m) {
-              core.warning(`Kein plan-hash im PR #${prs[0].number} fuer ${mod} — apply laeuft weiter.`);
+              missing(`Kein plan-hash im PR #${prs[0].number} fuer ${mod}`);
               return;
             }
             if (m[1] !== applyHash) {

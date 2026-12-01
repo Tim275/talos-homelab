@@ -22,7 +22,7 @@ data "http" "updated_schematic_id" {
   request_body = local.update_schematic
 }
 
-resource "proxmox_virtual_environment_download_file" "this" {
+resource "proxmox_download_file" "this" {
   for_each = toset(distinct([for k, v in var.nodes : "${v.host_node}_${v.update == true ? local.update_image_id : local.image_id}"]))
 
   node_name    = split("_", each.key)[0]
@@ -32,4 +32,9 @@ resource "proxmox_virtual_environment_download_file" "this" {
   file_name = "talos-${split("_", each.key)[1]}-${split("_", each.key)[2]}-${var.image.platform}-${var.image.arch}.qcow2"
   url       = "${var.image.factory_url}/image/${split("_", each.key)[1]}/${split("_", each.key)[2]}/${var.image.platform}-${var.image.arch}.qcow2"
   overwrite = true
-} 
+}
+
+moved {
+  from = proxmox_virtual_environment_download_file.this
+  to   = proxmox_download_file.this
+}

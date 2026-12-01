@@ -138,9 +138,15 @@ journalctl -u backup-copy -n 50
 rclone lsl offsite:openbao-backups | tail
 ```
 
-- `AuthorizationFailure` oder `403` → der Zugang ist abgelaufen. Neues Ablaufdatum in `tofu/stacks/state/variables.tofu`, `tofu apply` im Stack `state`, dann auf aoostar den Abschnitt `[offsite]` aus `/root/.config/rclone/rclone.conf` löschen und `backup-copy.sh` mit `OFFSITE_SAS_URL` neu ausführen.
+- `AuthorizationFailure` oder `403` → der Zugang ist abgelaufen. Neuen Zugang erzeugen (unten), dann auf aoostar den Abschnitt `[offsite]` aus `/root/.config/rclone/rclone.conf` löschen und `backup-copy.sh` mit `OFFSITE_SAS_URL` neu ausführen.
 - Der Zugang darf nicht löschen. Alte Stände bleiben 30 Tage als Version erhalten.
 - `SHA256SUMS` neben den Snapshots enthält die Prüfsummen für `expectedDigest` im `OpenBaoRestore`.
+
+```bash
+sas=$(az storage container generate-sas --account-name homelaboffsitebackup --name openbao-backups \
+  --permissions acrwl --expiry <JJJJ-MM-TT>T00:00:00Z --https-only --auth-mode key -o tsv)
+export OFFSITE_SAS_URL="https://homelaboffsitebackup.blob.core.windows.net/openbao-backups?$sas"
+```
 
 Zurückholen, wenn Ceph weg war und neu steht:
 

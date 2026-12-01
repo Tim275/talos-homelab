@@ -1,6 +1,6 @@
 #!/bin/bash
 # Run once on aoostar. Copies the backup buckets from the local RGW to the external disk every night,
-# and the OpenBao snapshots to Azure. OFFSITE_SAS_URL comes from: tofu -chdir=tofu/stacks/state output -raw offsite_sas_url
+# and the OpenBao snapshots to Azure. OFFSITE_SAS_URL: see docs/runbooks/storage.md
 set -euo pipefail
 
 apt-get install -y rclone jq
