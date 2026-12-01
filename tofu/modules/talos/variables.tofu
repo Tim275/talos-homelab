@@ -25,8 +25,6 @@ variable "cluster" {
     gateway_api_version           = string
     kube_prometheus_stack_version = string
     extra_manifests               = optional(list(string), [])
-    kubelet                       = optional(string)
-    api_server                    = optional(string)
     cilium = object({
       bootstrap_manifest_path = string
       values_base_path        = string
@@ -57,6 +55,16 @@ variable "nodes" {
     pool        = optional(string, "")
     node_taints = optional(map(string), {}) # taint-key => effect
   }))
+
+  validation {
+    condition     = alltrue([for n in var.nodes : contains(["controlplane", "worker"], n.machine_type)])
+    error_message = "machine_type must be controlplane or worker."
+  }
+
+  validation {
+    condition     = anytrue([for n in var.nodes : n.machine_type == "controlplane"])
+    error_message = "At least one node must be a controlplane."
+  }
 }
 
 variable "skip_cluster_health" {

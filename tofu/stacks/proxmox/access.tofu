@@ -24,7 +24,6 @@ resource "proxmox_virtual_environment_role" "tofu" {
 }
 
 locals {
-  # privsep-Token: wirksam ist nur, was User- und Token-ACL beide erlauben
   tokens = {
     talos = {
       user = "tofu@pve"
@@ -41,35 +40,13 @@ locals {
   }
 }
 
-resource "proxmox_virtual_environment_user" "this" {
+module "api_token" {
+  source   = "../../modules/proxmox-api-token"
   for_each = local.tokens
 
-  user_id = each.value.user
-}
-
-resource "proxmox_user_token" "this" {
-  for_each = local.tokens
-
-  user_id    = proxmox_virtual_environment_user.this[each.key].user_id
+  user_id    = each.value.user
   token_name = each.key
-}
-
-resource "proxmox_acl" "user" {
-  for_each = local.tokens
-
-  user_id   = proxmox_virtual_environment_user.this[each.key].user_id
-  role_id   = each.value.role
-  path      = "/"
-  propagate = true
-}
-
-resource "proxmox_acl" "token" {
-  for_each = local.tokens
-
-  token_id  = proxmox_user_token.this[each.key].id
-  role_id   = each.value.role
-  path      = "/"
-  propagate = true
+  role_id    = each.value.role
 }
 
 resource "proxmox_virtual_environment_group" "admins" {

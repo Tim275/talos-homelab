@@ -109,7 +109,7 @@ resource "kubernetes_endpoint_slice_v1" "rgw" {
   address_type = "IPv4"
 
   endpoint {
-    addresses = ["192.168.0.59"]
+    addresses = [var.rgw_address]
   }
 
   port {

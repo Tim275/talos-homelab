@@ -11,15 +11,6 @@ module "talos" {
   skip_cluster_health = var.skip_cluster_health
 }
 
-module "openbao" {
-  depends_on = [module.talos]
-  source     = "../../modules/openbao"
-
-  providers = {
-    kubernetes = kubernetes
-  }
-}
-
 module "rook_external" {
   depends_on = [module.talos]
   source     = "../../modules/rook-external"
@@ -28,13 +19,6 @@ module "rook_external" {
     kubernetes = kubernetes
   }
 
-  values = var.rook_external
-}
-
-removed {
-  from = module.openbao.kubernetes_secret_v1.seal_key
-
-  lifecycle {
-    destroy = false
-  }
+  values      = var.rook_external
+  rgw_address = "192.168.0.59"
 }

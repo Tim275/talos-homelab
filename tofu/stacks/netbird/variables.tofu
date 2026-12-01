@@ -24,5 +24,15 @@ variable "lan_targets" {
     proxmox_aoostar = { address = "192.168.0.59/32", ports = ["22", "443", "8006"] }
   }
   description = "Ziele im LAN mit den erlaubten TCP-Ports"
+
+  validation {
+    condition     = alltrue([for t in var.lan_targets : can(cidrhost(t.address, 0)) && endswith(t.address, "/32")])
+    error_message = "address must be a single host, for example 192.168.0.10/32."
+  }
+
+  validation {
+    condition     = alltrue(flatten([for t in var.lan_targets : [for p in t.ports : can(tonumber(p)) && tonumber(p) >= 1 && tonumber(p) <= 65535]]))
+    error_message = "ports must be numbers between 1 and 65535."
+  }
 }
 

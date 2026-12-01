@@ -1,7 +1,12 @@
 # OpenTofu
 
 ## Stacks
-One root module per state, each runs from its own folder. `modules/` holds the building blocks (`talos`, `openbao`, `rook-external`).
+One root module per state, each runs from its own folder. `modules/` holds the reusable parts, each with tests:
+```bash
+cd tofu/modules/<module>
+tofu init -backend=false
+tofu test
+```
 
 ```
 cluster      Proxmox VMs, Talos, OpenBao seed

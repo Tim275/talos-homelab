@@ -1,11 +1,14 @@
-output "storage_account_name" {
-  value = azurerm_storage_account.state.name
-}
-
 output "container_name" {
-  value = azurerm_storage_container.tfstate.name
+  description = "Container holding the state files"
+  value       = one(keys(module.state.containers))
 }
 
 output "resource_group" {
-  value = azurerm_resource_group.state.name
+  description = "Resource group of the state backend"
+  value       = azurerm_resource_group.state.name
+}
+
+output "storage_account_name" {
+  description = "Storage account of the state backend"
+  value       = module.state.name
 }
