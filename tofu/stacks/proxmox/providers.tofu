@@ -17,8 +17,9 @@ terraform {
   }
 }
 
-# PROXMOX_VE_API_TOKEN (iac_token), nur beim allerersten apply root@pam per Passwort
+# api_token oder PROXMOX_VE_API_TOKEN (iac_token), nur beim allerersten apply root@pam per Passwort
 provider "proxmox" {
-  endpoint = "https://msa2proxmox.timourhomelab.org:8006/"
-  insecure = var.insecure
+  endpoint  = "https://msa2proxmox.timourhomelab.org:8006/"
+  api_token = var.api_token
+  insecure  = var.insecure
 }

@@ -1,6 +1,14 @@
-variable "admin_password" {
+variable "api_token" {
   type      = string
+  default   = null
   sensitive = true
+}
+
+variable "admin_password" {
+  type        = string
+  default     = null
+  sensitive   = true
+  description = "nur beim ersten apply"
 }
 
 variable "cloudflare_token" {

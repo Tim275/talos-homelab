@@ -1,6 +1,6 @@
 name: tofu-drift
 
-# Nightly plan gegen netbird, state, uptime-kuma, harbor und cluster — faengt manuelle Aenderungen
+# Nightly plan gegen netbird, state, uptime-kuma, harbor, proxmox und cluster — faengt manuelle Aenderungen
 # ausserhalb Git (Drift). Exit 2 = Drift -> Job faellt (sichtbar/notifiziert).
 
 on:
@@ -25,11 +25,11 @@ jobs:
     name: drift (${{ matrix.module }})
     runs-on: ${{ (matrix.module == 'netbird' || matrix.module == 'state') && 'ubuntu-latest' || 'tofu' }}
     env:
-      TF_ENCRYPTION: ${{ matrix.module == 'netbird' && secrets.TF_ENCRYPTION_NETBIRD || matrix.module == 'harbor' && secrets.TF_ENCRYPTION_HARBOR || matrix.module == 'state' && secrets.TF_ENCRYPTION_STATE || secrets.TF_ENCRYPTION_UPTIME_KUMA }}
+      TF_ENCRYPTION: ${{ matrix.module == 'netbird' && secrets.TF_ENCRYPTION_NETBIRD || matrix.module == 'harbor' && secrets.TF_ENCRYPTION_HARBOR || matrix.module == 'state' && secrets.TF_ENCRYPTION_STATE || matrix.module == 'proxmox' && secrets.TF_ENCRYPTION_PROXMOX || secrets.TF_ENCRYPTION_UPTIME_KUMA }}
     strategy:
       fail-fast: false
       matrix:
-        module: [netbird, state, uptime-kuma, harbor]
+        module: [netbird, state, uptime-kuma, harbor, proxmox]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -56,6 +56,8 @@ jobs:
           TF_VAR_uptime_kuma_password: ${{ secrets.UPTIME_KUMA_PASSWORD }}
           TF_VAR_telegram_bot_token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TF_VAR_slack_webhook_url: ${{ secrets.SLACK_WEBHOOK_URL }}
+          TF_VAR_api_token: ${{ secrets.PROXMOX_IAC_TOKEN }}
+          TF_VAR_cloudflare_token: nur-fuer-plan # write-only, plan liest es nicht
         run: |
           set +e
           tofu plan -input=false -detailed-exitcode -no-color -lock=false | tee plan.txt
