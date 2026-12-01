@@ -5,7 +5,7 @@ One root module per state, each runs from its own folder. `modules/` holds the b
 
 ```
 cluster      Proxmox VMs, Talos, OpenBao seed
-proxmox      hosts, storages, tokens (local only, needs root@pam)
+proxmox      hosts, storages, tokens, firewall (first apply as root@pam)
 netbird
 uptime-kuma
 harbor       projects, robots, garbage collection
@@ -32,15 +32,15 @@ The remote state is encrypted with OpenTofu State Encryption (AES-GCM, PBKDF2), 
 ```bash
 export TF_ENCRYPTION="$(cat ~/.homelab/tofu-encryption/<stack>.hcl)"
 ```
-CI reads `TF_ENCRYPTION_CLUSTER`, `TF_ENCRYPTION_NETBIRD`, `TF_ENCRYPTION_UPTIME_KUMA`, `TF_ENCRYPTION_HARBOR` and `TF_ENCRYPTION_STATE`.
+CI reads `TF_ENCRYPTION_CLUSTER`, `TF_ENCRYPTION_PROXMOX`, `TF_ENCRYPTION_NETBIRD`, `TF_ENCRYPTION_UPTIME_KUMA`, `TF_ENCRYPTION_HARBOR` and `TF_ENCRYPTION_STATE`.
 
 ## CI
-`netbird`, `uptime-kuma` and `harbor` are applied after the merge (`tofu-cd`), `cluster` by `tofu-root-cd`. Every apply waits for approval in the GitHub environment `tofu-apply`. `state` is only planned, apply it by hand.
+`netbird`, `uptime-kuma` and `harbor` are applied after the merge (`tofu-cd`), `cluster` by `tofu-root-cd`, `proxmox` by `tofu-proxmox-cd`. Every apply waits for approval in the GitHub environment `tofu-apply`. `state` is only planned, apply it by hand.
 
 Plan and drift sign in with an Azure app that can only read the state, so they run with `-lock=false`. Apply uses its own app that can only sign in from the environment `tofu-apply` (secret `AZURE_APPLY_CLIENT_ID`).
 
 ## Drift
-Every day (cron 06:00 UTC, GitHub often starts it hours later) `tofu-drift` plans `netbird`, `state`, `uptime-kuma`, `harbor` and `cluster`. `proxmox` is left out, it needs root@pam.
+Every day (cron 06:00 UTC, GitHub often starts it hours later) `tofu-drift` plans `netbird`, `state`, `uptime-kuma`, `harbor`, `proxmox` and `cluster`.
 ```bash
 gh workflow run tofu-drift.yml
 ```
