@@ -17,6 +17,7 @@ on:
       - "tofu/stacks/netbird/**"
       - "tofu/stacks/uptime-kuma/**"
       - "tofu/stacks/harbor/**"
+      - "tofu/stacks/state/**"
   workflow_dispatch:
 
 permissions:
@@ -53,7 +54,7 @@ jobs:
           set -euo pipefail
           case "$EVENT" in
             workflow_dispatch)
-              echo 'matrix=["netbird","uptime-kuma","harbor"]' >> "$GITHUB_OUTPUT"
+              echo 'matrix=["netbird","uptime-kuma","harbor","state"]' >> "$GITHUB_OUTPUT"
               exit 0 ;;
             pull_request) RANGE=("origin/$BASE...HEAD") ;;
             *)
@@ -64,15 +65,13 @@ jobs:
               elif git rev-parse -q --verify "$SHA~1" >/dev/null; then
                 RANGE=("$SHA~1" "$SHA")
               else
-                echo 'matrix=["netbird","uptime-kuma","harbor"]' >> "$GITHUB_OUTPUT"
+                echo 'matrix=["netbird","uptime-kuma","harbor","state"]' >> "$GITHUB_OUTPUT"
                 exit 0
               fi
               ;;
           esac
 
-          MODULES=(netbird uptime-kuma harbor)
-          # state: nur plan, apply von Hand
-          if [ "$EVENT" = "pull_request" ]; then MODULES+=(state); fi
+          MODULES=(netbird uptime-kuma harbor state)
 
           LIST=""
           for m in "${MODULES[@]}"; do
@@ -166,11 +165,12 @@ jobs:
     needs: changes
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.changes.outputs.matrix != '[]'
     name: apply (${{ matrix.module }})
-    runs-on: ${{ matrix.module == 'netbird' && 'ubuntu-latest' || 'tofu' }}
+    runs-on: ${{ (matrix.module == 'netbird' || matrix.module == 'state') && 'ubuntu-latest' || 'tofu' }}
     env:
-      ARM_CLIENT_ID: ${{ secrets.AZURE_APPLY_CLIENT_ID }}
-      TF_ENCRYPTION: ${{ matrix.module == 'netbird' && secrets.TF_ENCRYPTION_NETBIRD || matrix.module == 'harbor' && secrets.TF_ENCRYPTION_HARBOR || secrets.TF_ENCRYPTION_UPTIME_KUMA }}
-    environment: tofu-apply # Required-Reviewer-Gate, nur main
+      ARM_CLIENT_ID: ${{ matrix.module == 'state' && secrets.AZURE_STATE_CLIENT_ID || secrets.AZURE_APPLY_CLIENT_ID }}
+      TF_ENCRYPTION: ${{ matrix.module == 'netbird' && secrets.TF_ENCRYPTION_NETBIRD || matrix.module == 'harbor' && secrets.TF_ENCRYPTION_HARBOR || matrix.module == 'state' && secrets.TF_ENCRYPTION_STATE || secrets.TF_ENCRYPTION_UPTIME_KUMA }}
+    # state: eigene App, die Konten aendern darf; OIDC nur aus diesem Environment
+    environment: ${{ matrix.module == 'state' && 'tofu-apply-state' || 'tofu-apply' }}
     concurrency:
       group: tofu-apply-${{ matrix.module }}
       cancel-in-progress: false # laufenden apply nie abbrechen
