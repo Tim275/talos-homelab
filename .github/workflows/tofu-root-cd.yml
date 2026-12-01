@@ -37,6 +37,7 @@ jobs:
     runs-on: ${{ github.event_name == 'pull_request' && 'tofu' || 'bootstrap' }}
     outputs:
       changed: ${{ steps.plan.outputs.changed }}
+      hash: ${{ steps.plan.outputs.hash }}
     steps:
       - name: checkout
         run: |
@@ -75,10 +76,9 @@ jobs:
         run: |
           set -o pipefail
           tofu plan -input=false -no-color -lock=false -var 'rook_external=null' -out=tfplan | tee plan_output.txt
-          # local_file = kubeconfig/talosconfig, auf einem frischen Clone immer "create"
-          n=$(tofu show -json tfplan | jq '[.resource_changes[]?
-                | select(.type != "local_file")
-                | select(.change.actions != ["no-op"] and .change.actions != ["read"])] | length')
+          out=$("$GITHUB_WORKSPACE/.github/scripts/plan-hash.sh" tfplan)
+          echo "hash=${out%% *}" >> "$GITHUB_OUTPUT"
+          n=${out##* }
           echo "echte Ressourcen-Aenderungen: $n"
           if [ "$n" -gt 0 ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; else echo "changed=false" >> "$GITHUB_OUTPUT"; fi
 
@@ -162,9 +162,21 @@ jobs:
         working-directory: tofu/stacks/cluster
         run: tofu init -input=false
 
+      - name: tofu plan
+        working-directory: tofu/stacks/cluster
+        run: tofu plan -input=false -no-color -lock-timeout=5m -parallelism=1 -var 'rook_external=null' -out=tfplan
+
+      - name: Plan gegen den freigegebenen pruefen
+        working-directory: tofu/stacks/cluster
+        env:
+          APPROVED: ${{ needs.plan.outputs.hash }}
+        run: |
+          out=$("$GITHUB_WORKSPACE/.github/scripts/plan-hash.sh" tfplan)
+          [ "${out%% *}" = "$APPROVED" ] || { echo "::error::Plan weicht vom freigegebenen ab: $APPROVED -> ${out%% *}"; exit 1; }
+
       - name: tofu apply
         working-directory: tofu/stacks/cluster
-        run: tofu apply -input=false -auto-approve -no-color -parallelism=1 -var 'rook_external=null'
+        run: tofu apply -input=false -no-color -parallelism=1 tfplan
 
       - name: clean workspace
         if: always()

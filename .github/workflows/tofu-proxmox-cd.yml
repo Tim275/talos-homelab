@@ -37,6 +37,7 @@ jobs:
     runs-on: ${{ github.event_name == 'pull_request' && 'tofu' || 'bootstrap' }}
     outputs:
       changed: ${{ steps.plan.outputs.changed }}
+      hash: ${{ steps.plan.outputs.hash }}
     steps:
       - name: checkout
         run: |
@@ -74,11 +75,13 @@ jobs:
         working-directory: tofu/stacks/proxmox
         run: |
           set +e
-          tofu plan -input=false -no-color -lock=false -detailed-exitcode > plan_output.txt 2>&1
+          tofu plan -input=false -no-color -lock=false -detailed-exitcode -out=tfplan > plan_output.txt 2>&1
           code=$?
           set -e
           cat plan_output.txt
           [ "$code" -ne 1 ]
+          out=$("$GITHUB_WORKSPACE/.github/scripts/plan-hash.sh" tfplan)
+          echo "hash=${out%% *}" >> "$GITHUB_OUTPUT"
           if [ "$code" -eq 2 ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; else echo "changed=false" >> "$GITHUB_OUTPUT"; fi
 
       # kein gh im Runner-Image
@@ -161,9 +164,21 @@ jobs:
         working-directory: tofu/stacks/proxmox
         run: tofu init -input=false
 
+      - name: tofu plan
+        working-directory: tofu/stacks/proxmox
+        run: tofu plan -input=false -no-color -lock-timeout=5m -parallelism=1 -out=tfplan
+
+      - name: Plan gegen den freigegebenen pruefen
+        working-directory: tofu/stacks/proxmox
+        env:
+          APPROVED: ${{ needs.plan.outputs.hash }}
+        run: |
+          out=$("$GITHUB_WORKSPACE/.github/scripts/plan-hash.sh" tfplan)
+          [ "${out%% *}" = "$APPROVED" ] || { echo "::error::Plan weicht vom freigegebenen ab: $APPROVED -> ${out%% *}"; exit 1; }
+
       - name: tofu apply
         working-directory: tofu/stacks/proxmox
-        run: tofu apply -input=false -auto-approve -no-color -parallelism=1
+        run: tofu apply -input=false -no-color -parallelism=1 tfplan
 
       - name: clean workspace
         if: always()
