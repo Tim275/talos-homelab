@@ -48,8 +48,6 @@ variable "talos_cluster_config" {
     gateway_api_version           = string
     kube_prometheus_stack_version = string
     extra_manifests               = optional(list(string), [])
-    kubelet                       = optional(string)
-    api_server                    = optional(string)
     cilium = object({
       bootstrap_manifest_path = string
       values_base_path        = string
@@ -78,11 +76,6 @@ variable "talos_nodes" {
     node_taints         = optional(map(string), {}) # taint-key => effect
     pool                = optional(string, "")
   }))
-
-  validation {
-    condition     = length([for n in var.talos_nodes : n if contains(["controlplane", "worker"], n.machine_type)]) == length(var.talos_nodes)
-    error_message = "Node machine_type must be either 'controlplane' or 'worker'."
-  }
 }
 
 variable "rook_external" {

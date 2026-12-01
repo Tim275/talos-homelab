@@ -4,5 +4,6 @@ output "status_page_url" {
 }
 
 output "monitor_count" {
-  value = length(uptimekuma_monitor_http.app) + 2
+  description = "Number of monitors"
+  value       = length(uptimekuma_monitor_http.app) + 2
 }
