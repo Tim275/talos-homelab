@@ -1,6 +1,6 @@
 talos_cluster_config = {
   name                          = "homelab-k8s"
-  vip                           = "192.168.0.100" # VIP managed by kube-vip
+  vip                           = "192.168.0.100"
   gateway                       = "192.168.0.1"
   subnet_mask                   = "24"
   talos_machine_config_version  = "v1.13.2" # Patches nutzen noch v1alpha1-Felder, ab v1.14 kollidieren sie

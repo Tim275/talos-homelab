@@ -9,7 +9,7 @@ tofu test
 ```
 
 ```
-cluster      Proxmox VMs, Talos, OpenBao seed
+cluster      Proxmox VMs, Talos
 proxmox      hosts, storages, tokens, firewall (first apply as root@pam)
 netbird
 uptime-kuma
@@ -24,13 +24,13 @@ tofu plan
 ```
 
 ## Cluster stack
-Two files stay out of the repo, `tofu plan` fails without them:
+`proxmox.auto.tfvars` stays out of the repo, a local `tofu plan` fails without it. The stack only builds VMs and Talos; everything inside Kubernetes comes from Argo CD.
+The Ceph access for Rook lives in the central OpenBao (`kv/prod/platform/rook-ceph`), External Secrets brings it into the cluster. `pve-rook-export` creates the Ceph users and writes the keys there:
 ```bash
-ls tofu/stacks/cluster/proxmox.auto.tfvars tofu/stacks/cluster/rook_external.auto.tfvars
 mise run pve-rook-export
-tofu apply -parallelism=1
+gh workflow run tofu-root-cd.yml
 ```
-`pve-rook-export` writes `rook_external.auto.tfvars`.
+Mon endpoints and the RGW endpoint are static and come with Talos at bootstrap (`stacks/cluster/inline-manifests/rook-external.yaml`).
 
 ## State encryption
 The remote state is encrypted with OpenTofu State Encryption (AES-GCM, PBKDF2), one passphrase per stack. Keep the passphrases in the password manager too.
