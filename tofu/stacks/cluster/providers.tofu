@@ -19,10 +19,6 @@ terraform {
       source  = "bpg/proxmox"
       version = "0.122.0"
     }
-    kubernetes = {
-      source  = "hashicorp/kubernetes"
-      version = "2.38.0"
-    }
   }
 }
 
@@ -31,11 +27,4 @@ provider "proxmox" {
   insecure = var.proxmox.insecure
 
   api_token = var.proxmox_api_token
-}
-
-provider "kubernetes" {
-  host                   = module.talos.kube_config.kubernetes_client_configuration.host
-  client_certificate     = base64decode(module.talos.kube_config.kubernetes_client_configuration.client_certificate)
-  client_key             = base64decode(module.talos.kube_config.kubernetes_client_configuration.client_key)
-  cluster_ca_certificate = base64decode(module.talos.kube_config.kubernetes_client_configuration.ca_certificate)
 }
