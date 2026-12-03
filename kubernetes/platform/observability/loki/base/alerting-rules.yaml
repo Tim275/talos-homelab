@@ -71,13 +71,13 @@ data:
               action: "kubectl get clusterrolebinding,rolebinding -A -o wide | grep cluster-admin — unbekannt: Binding loeschen, Token des Users sperren."
 
           - alert: LogsAuditBreakGlassUse
-            expr: 'sum by (user_name, user_agent) (count_over_time({source="kube-audit"} |= "system:masters" | json user_name="user.username", user_groups="user.groups", user_agent="userAgent" | user_groups=~".*system:masters.*" | user_name!="system:apiserver" | user_agent!~"HashiCorp/.* Terraform/.*" [10m])) > 0'
+            expr: 'sum by (user_name, user_agent) (count_over_time({source="kube-audit"} |= "system:masters" | json user_name="user.username", user_groups="user.groups", user_agent="userAgent" | user_groups=~".*system:masters.*" | user_name!~"system:apiserver|talos:admin" | user_agent!~"HashiCorp/.* Terraform/.*" [10m])) > 0'
             for: 1m
             labels: {severity: critical, component: security, source: loki}
             annotations:
               summary: "Notzugang benutzt: {{ $labels.user_name }} ({{ $labels.user_agent }})"
-              description: "Anfrage mit system:masters, am RBAC vorbei. Im Alltag laeuft kubectl ueber OIDC, das Talos-Admin-Zertifikat ist nur Notzugang. Ausgefiltert: der API-Server selbst und tofu (eigener Alarm). Baseline ist null."
-              action: "Loki: {source=\"kube-audit\"} |= \"system:masters\" | json | user_username!=\"system:apiserver\" — Quell-IP und Anfragen pruefen. Nicht geplant: Zertifikat ist nicht widerrufbar, Kubernetes-CA rotieren (talosctl rotate-ca)."
+              description: "Anfrage mit system:masters, am RBAC vorbei. Im Alltag laeuft kubectl ueber OIDC, das Talos-Admin-Zertifikat ist nur Notzugang. Ausgefiltert: der API-Server selbst, Talos (talos:admin) und tofu (eigener Alarm). Baseline ist null."
+              action: "Loki: {source=\"kube-audit\"} |= \"system:masters\" | json | user_username!~\"system:apiserver|talos:admin\" — Quell-IP und Anfragen pruefen. Nicht geplant: Zertifikat ist nicht widerrufbar, Kubernetes-CA rotieren (talosctl rotate-ca)."
 
           - alert: LogsAuditBreakGlassAutomation
             expr: 'sum by (user_name, source_ip) (count_over_time({source="kube-audit"} |= "system:masters" |= "Terraform" | json user_name="user.username", user_groups="user.groups", user_agent="userAgent", source_ip="sourceIPs[0]" | user_groups=~".*system:masters.*" | user_agent=~"HashiCorp/.* Terraform/.*" [1h])) > 0'
@@ -271,7 +271,7 @@ data:
               action: "velero restore get; velero restore logs $(velero restore get -o name | tail -1 | cut -d/ -f2)"
 
           - alert: LogsDatabaseFailover
-            expr: 'sum by (namespace, pod) (count_over_time({namespace=~"cnpg-system|drova|n8n|keycloak"} |~ "(?i)(promoted to primary|switchover|new primary)" [1h])) > 0'
+            expr: 'sum by (namespace, pod) (count_over_time({namespace=~"cnpg-system|drova|n8n|keycloak"} |~ "(?i)(promoted to primary|switchover|new primary)" !~ "without (triggering )?a switchover" [1h])) > 0'
             for: 0m
             labels: {severity: warning, component: data, source: loki}
             annotations:
