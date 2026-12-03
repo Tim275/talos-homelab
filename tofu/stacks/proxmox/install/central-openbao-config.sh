@@ -64,6 +64,18 @@ path "auth/token/renew-self" {
 }
 POLICY
 
+bao policy write "rook-ceph-$STAGE" - <<POLICY
+path "kv/data/$STAGE/platform/rook-ceph/*" {
+  capabilities = ["read"]
+}
+path "auth/token/lookup-self" {
+  capabilities = ["read"]
+}
+path "auth/token/renew-self" {
+  capabilities = ["update"]
+}
+POLICY
+
 bao policy write snapshot - <<'POLICY'
 path "sys/storage/raft/snapshot" {
   capabilities = ["read"]
@@ -88,6 +100,13 @@ bao write "auth/k8s-$STAGE/role/openbao-seal" \
   bound_subject=system:serviceaccount:openbao:eso \
   bound_audiences=central-openbao \
   token_policies="seal-$STAGE" token_no_default_policy=true \
+  token_ttl=10m token_max_ttl=1h >/dev/null
+
+bao write "auth/k8s-$STAGE/role/rook-ceph" \
+  role_type=jwt user_claim=sub \
+  bound_subject=system:serviceaccount:rook-ceph:eso \
+  bound_audiences=central-openbao \
+  token_policies="rook-ceph-$STAGE" token_no_default_policy=true \
   token_ttl=10m token_max_ttl=1h >/dev/null
 
 bao auth list -format=json | jq -e '."github/"' >/dev/null || bao auth enable -path=github jwt

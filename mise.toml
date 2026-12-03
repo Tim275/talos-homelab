@@ -247,7 +247,7 @@ EOF
 """
 
 [tasks.pve-rook-export]
-description = "Rook external: Ceph-User fuer CSI und RGW anlegen, Zugaenge nach tofu/stacks/cluster/rook_external.auto.tfvars"
+description = "Rook external: Ceph-User fuer CSI und RGW anlegen, Zugaenge nach kv/prod/platform/rook-ceph im zentralen OpenBao"
 depends = ["pve-rgw"]
 run = """
 set -euo pipefail
@@ -256,22 +256,17 @@ ceph auth get client.csi-rbd-node >/dev/null 2>&1 || ceph auth get-or-create cli
 EOF
 eval "$(ssh root@192.168.0.59 'set -e; f=/root/rook-external.py; [ -f $f ] || curl -fsSL -o $f https://raw.githubusercontent.com/rook/rook/v1.20.7/deploy/examples/create-external-cluster-resources.py; python3 $f --namespace rook-ceph --rbd-data-pool-name replicapool-enterprise --rgw-endpoint 192.168.0.59:7480 --skip-monitoring-endpoint --format bash')"
 [ "$ROOK_EXTERNAL_USERNAME $CSI_RBD_NODE_SECRET_NAME $CSI_RBD_PROVISIONER_SECRET_NAME" = "client.healthchecker csi-rbd-node csi-rbd-provisioner" ] || { echo "unerwartete Ceph-User" >&2; exit 1; }
-ROOK_EXTERNAL_CEPH_MON_DATA=$(ssh root@192.168.0.59 'ceph mon dump -f json' | jq -r '[.mons[] | .name + "=" + (.public_addrs.addrvec[] | select(.type=="v1") | .addr)] | join(",")')
-[ -n "$ROOK_EXTERNAL_CEPH_MON_DATA" ] || { echo "keine Mons" >&2; exit 1; }
 [ "$(ssh root@192.168.0.59 'ceph auth get-key client.csi-rbd-node | base64 -d | od -An -tu2 -N2' | tr -d ' ')" = 1 ] || { echo "csi-rbd-node braucht einen aes-Key" >&2; exit 1; }
-umask 077
-cat >tofu/stacks/cluster/rook_external.auto.tfvars <<EOF
-rook_external = {
-  fsid                    = "$ROOK_EXTERNAL_FSID"
-  mon_data                = "$ROOK_EXTERNAL_CEPH_MON_DATA"
-  healthchecker_key       = "$ROOK_EXTERNAL_USER_SECRET"
-  csi_rbd_node_key        = "$CSI_RBD_NODE_SECRET"
-  csi_rbd_provisioner_key = "$CSI_RBD_PROVISIONER_SECRET"
-  rgw_admin_access_key    = "$RGW_ADMIN_OPS_USER_ACCESS_KEY"
-  rgw_admin_secret_key    = "$RGW_ADMIN_OPS_USER_SECRET_KEY"
-}
-EOF
-echo "tofu/stacks/cluster/rook_external.auto.tfvars geschrieben"
+export ROOK_EXTERNAL_FSID ROOK_EXTERNAL_USER_SECRET CSI_RBD_NODE_SECRET CSI_RBD_PROVISIONER_SECRET RGW_ADMIN_OPS_USER_ACCESS_KEY RGW_ADMIN_OPS_USER_SECRET_KEY
+scp -q tofu/stacks/proxmox/install/central-openbao-put.sh root@192.168.0.50:/root/central-openbao-put.sh
+jq -n 'env | {
+  fsid: .ROOK_EXTERNAL_FSID,
+  "healthchecker-key": .ROOK_EXTERNAL_USER_SECRET,
+  "csi-rbd-node-key": .CSI_RBD_NODE_SECRET,
+  "csi-rbd-provisioner-key": .CSI_RBD_PROVISIONER_SECRET,
+  "rgw-admin-access-key": .RGW_ADMIN_OPS_USER_ACCESS_KEY,
+  "rgw-admin-secret-key": .RGW_ADMIN_OPS_USER_SECRET_KEY}' |
+  ssh root@192.168.0.50 bash /root/central-openbao-put.sh prod/platform/rook-ceph/rook-ceph-external
 """
 
 [tasks.pve-acme]

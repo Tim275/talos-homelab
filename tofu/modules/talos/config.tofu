@@ -23,7 +23,7 @@ data "talos_client_configuration" "this" {
 }
 
 resource "terraform_data" "cilium_bootstrap_inline_manifests" {
-  input = [
+  input = concat([
     {
       name     = "cilium-bootstrap"
       contents = file("${path.root}/${var.cluster.cilium.bootstrap_manifest_path}")
@@ -47,7 +47,7 @@ resource "terraform_data" "cilium_bootstrap_inline_manifests" {
       name     = "coredns-config"
       contents = file("${path.module}/inline-manifests/coredns-config.yaml")
     }
-  ]
+  ], var.inline_manifests)
 }
 
 data "talos_machine_configuration" "this" {

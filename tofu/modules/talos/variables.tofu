@@ -72,3 +72,12 @@ variable "skip_cluster_health" {
   type        = bool
   default     = false
 }
+
+variable "inline_manifests" {
+  description = "Further manifests Talos applies at bootstrap"
+  type = list(object({
+    name     = string
+    contents = string
+  }))
+  default = []
+}
