@@ -8,7 +8,25 @@ resource "proxmox_virtual_environment_firewall_alias" "netbird" {
   cidr = "100.64.0.0/10"
 }
 
-# WebGUI, SSH und Corosync aus dem Cluster-Netz erlaubt Proxmox selbst
+resource "proxmox_virtual_environment_firewall_ipset" "management" {
+  name = "management"
+
+  cidr {
+    name = "192.168.0.96/28"
+  }
+
+  cidr {
+    name = "192.168.0.169"
+  }
+}
+
+resource "proxmox_virtual_environment_firewall_alias" "local_network" {
+  name = "local_network"
+  cidr = "192.168.0.48/28"
+
+  depends_on = [proxmox_virtual_environment_firewall_ipset.management]
+}
+
 resource "proxmox_virtual_environment_firewall_rules" "cluster" {
   rule {
     type   = "in"
@@ -38,7 +56,7 @@ resource "proxmox_virtual_environment_firewall_rules" "cluster" {
     action  = "ACCEPT"
     proto   = "tcp"
     dport   = "80,443"
-    source  = proxmox_virtual_environment_firewall_alias.lan.name
+    source  = "+dc/${proxmox_virtual_environment_firewall_ipset.management.name}"
     comment = "nginx vor der WebGUI"
   }
 
