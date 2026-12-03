@@ -111,7 +111,7 @@ resource "netbird_policy" "users_to_routers" {
     action        = "accept"
     bidirectional = false
     protocol      = "tcp"
-    ports         = ["22", "8006"]
+    ports         = ["22", "443", "8006"]
     sources       = [netbird_group.users.id]
     destinations  = [netbird_group.routers.id]
   }
