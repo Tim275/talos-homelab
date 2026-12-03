@@ -32,6 +32,12 @@ gh workflow run tofu-root-cd.yml
 ```
 Mon endpoints and the RGW endpoint are static and come with Talos at bootstrap (`stacks/cluster/inline-manifests/rook-external.yaml`).
 
+## Talos upgrade
+Renovate raises `version` in `stacks/cluster/talos_image.auto.tfvars`. After the merge, `talos-upgrade` (started by hand, approval in `tofu-apply`) upgrades node by node, workers first, with the installer image of our schematic. Talos cordons and drains each node itself. `apply=false` only shows what would change.
+```bash
+gh workflow run talos-upgrade.yml -f apply=true
+```
+
 ## State encryption
 The remote state is encrypted with OpenTofu State Encryption (AES-GCM, PBKDF2), one passphrase per stack. Keep the passphrases in the password manager too.
 ```bash
