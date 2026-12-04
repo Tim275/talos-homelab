@@ -38,7 +38,7 @@ resource "proxmox_virtual_environment_vm" "this" {
     datastore_id = each.value.datastore_id
     interface    = "scsi0"
     iothread     = true
-    cache        = "writethrough"
+    cache        = "none"
     discard      = "on"
     ssd          = true
     file_format  = "raw"
