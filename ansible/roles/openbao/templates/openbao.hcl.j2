@@ -1,0 +1,40 @@
+ui            = true
+cluster_name  = "central"
+api_addr      = "https://{{ openbao_ip }}:8200"
+cluster_addr  = "https://{{ openbao_ip }}:8201"
+max_lease_ttl = "87600h"
+
+storage "raft" {
+  path    = "/opt/openbao/data"
+  node_id = "{{ openbao_node_id }}"
+{% for leader in [openbao_vip] + openbao_peers %}
+
+  retry_join {
+    leader_api_addr       = "https://{{ leader }}:8200"
+    leader_ca_cert_file   = "{{ openbao_tls }}/ca.crt"
+    leader_tls_servername = "{{ openbao_name }}"
+  }
+{% endfor %}
+}
+
+listener "tcp" {
+  address         = "0.0.0.0:8200"
+  tls_cert_file   = "{{ openbao_tls }}/tls.crt"
+  tls_key_file    = "{{ openbao_tls }}/tls.key"
+  tls_min_version = "tls12"
+
+  telemetry {
+    unauthenticated_metrics_access = true
+  }
+}
+
+telemetry {
+  prometheus_retention_time = "24h"
+  disable_hostname          = true
+}
+
+audit "file" "file" {
+  options {
+    file_path = "/var/log/openbao/audit.log"
+  }
+}

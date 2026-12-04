@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+/usr/local/sbin/bao-active || exit 0
+export BAO_ADDR=https://127.0.0.1:8200 BAO_CACERT={{ openbao_tls }}/ca.crt BAO_TLS_SERVER_NAME={{ openbao_name }}
+BAO_TOKEN=$(cat /etc/openbao/snapshot.token)
+export BAO_TOKEN
+bao token renew >/dev/null
+dir=/var/backups/openbao
+file="$dir/central-$(date -u +%Y-%m-%dT%H-%M-%SZ).snap"
+bao operator raft snapshot save "$file"
+(cd "$dir" && sha256sum ./*.snap | sed 's| \./| |' >SHA256SUMS)
+rclone copy "$dir" offsite:openbao-backups/central
+find "$dir" -name 'central-*.snap' -mtime +14 -delete

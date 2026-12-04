@@ -32,7 +32,7 @@ pct status "$id" | grep -q running || pct start "$id"
 sleep 5
 
 # the runner trusts the central OpenBao like any other client
-pct pull 1060 /opt/openbao/tls/ca.crt /tmp/central-openbao-ca.crt
+pct pull 1062 /opt/openbao/tls/ca.crt /tmp/central-openbao-ca.crt
 pct push "$id" /tmp/central-openbao-ca.crt /usr/local/share/ca-certificates/central-openbao.crt
 rm -f /tmp/central-openbao-ca.crt
 
