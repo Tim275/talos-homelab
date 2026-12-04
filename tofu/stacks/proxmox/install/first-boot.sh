@@ -38,6 +38,10 @@ systemctl reload ssh
 systemctl mask --now rpcbind.socket rpcbind.service
 dmidecode -t 38 | grep -q 'IPMI Device' || systemctl mask openipmi.service
 
+if zpool list rpool >/dev/null 2>&1; then
+  systemctl enable zfs-trim-weekly@rpool.timer
+fi
+
 apst=nvme_core.default_ps_max_latency_us=0
 echo "GRUB_CMDLINE_LINUX=\"\$GRUB_CMDLINE_LINUX $apst\"" >/etc/default/grub.d/nvme-apst.cfg
 if [ -f /etc/kernel/proxmox-boot-uuids ]; then
