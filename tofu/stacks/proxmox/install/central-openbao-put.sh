@@ -2,7 +2,7 @@
 set -euo pipefail
 
 path="$1"
-id=1060
+id=1062
 umask 077
 f=$(mktemp)
 trap 'rm -f "$f"' EXIT

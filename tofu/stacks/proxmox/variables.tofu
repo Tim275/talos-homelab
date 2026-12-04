@@ -24,3 +24,10 @@ variable "insecure" {
   default     = false
   description = "true nur beim ersten apply, bevor das ACME-Zertifikat da ist"
 }
+
+variable "ssh_public_keys" {
+  type = list(string)
+  default = [
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE3eaIW6sOZHLF3RmkmI0oqTGBTNhb2eXfZ17sWBYGIf k8s-cluster-20250629",
+  ]
+}

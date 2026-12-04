@@ -1,11 +1,11 @@
 #!/bin/bash
-# Run on msa2 after central-openbao.sh, once per cluster: STAGE=prod or STAGE=staging.
+# Run on msa2 after ansible/central-openbao.yml, once per cluster: STAGE=prod or STAGE=staging.
 # Expects that cluster's service account signing keys (kubectl get --raw /openid/v1/jwks, as PEM)
 # at /root/cluster-sa-pubkeys.pem on msa2. Each cluster reads only kv/<env>/.
 # Authenticates with BAO_TOKEN if set, otherwise with the initial root token (first run) or the admin user.
 set -euo pipefail
 
-id=1060
+id=1062
 stage=${STAGE:?STAGE=prod or STAGE=staging}
 issuer=${ISSUER:-https://192.168.0.100:6443}
 pct push "$id" /root/cluster-sa-pubkeys.pem /root/cluster-sa-pubkeys.pem --perms 600
