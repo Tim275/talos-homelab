@@ -43,7 +43,7 @@ kubectl -n external-secrets logs deploy/external-secrets --since=10m | grep <nam
 
 ## Zentraler Tresor
 
-OpenBao außerhalb von Kubernetes: drei Container mit Raft, je Proxmox-Host einer (1062 msa2 `.62`, 1063 nipogi `.63`, 1064 aoostar `.64`). keepalived hält `https://192.168.0.60:8200` auf dem aktiven Node (Zertifikat auch für `bao.timourhomelab.org`). Fällt ein Node aus, arbeiten die anderen zwei weiter. Er hält die festen Werte je Umgebung unter `kv/<umgebung>/platform/…`. Im prod-Cluster liest External Secrets sie über den Store `openbao-central` und schreibt sie per `pushsecret-bootstrap-values` in den Cluster-Tresor. Jeder Cluster meldet sich an seinem eigenen Mount `k8s-<umgebung>` an und liest nur seine Umgebung.
+OpenBao außerhalb von Kubernetes, Container 1062 auf msa2 (`192.168.0.62`), erreichbar unter `https://192.168.0.60:8200` (Zertifikat auch für `bao.timourhomelab.org`). Er hält die festen Werte je Umgebung unter `kv/<umgebung>/platform/…`. Im prod-Cluster liest External Secrets sie über den Store `openbao-central` und schreibt sie per `pushsecret-bootstrap-values` in den Cluster-Tresor. Jeder Cluster meldet sich an seinem eigenen Mount `k8s-<umgebung>` an und liest nur seine Umgebung.
 
 ```bash
 ssh root@192.168.0.62
@@ -52,10 +52,10 @@ bao status
 bao login -method=userpass username=timour
 ```
 
-- Nach einem Neustart eines Hosts ist dessen Node versiegelt: dort `bao operator unseal`, Schlüssel aus dem Passwort-Manager. Solange zwei Nodes entsiegelt sind, merkt niemand etwas.
+- Nach einem Neustart von msa2 ist er versiegelt: `bao operator unseal`, Schlüssel aus dem Passwort-Manager. Laufende Cluster arbeiten weiter, nur neue oder geänderte Werte kommen nicht an.
 - Neuer oder geänderter Wert: in der Oberfläche oder per `bao kv put -mount=kv prod/platform/<komponente>/<secret> <feld>=-`, für einen neuen Schlüssel zusätzlich ein Eintrag in `overlays/prod/central-openbao.yaml` und `pushsecret-bootstrap-values.yaml`.
 - Neue Umgebung: `STAGE=staging ISSUER=<issuer des clusters> bash central-openbao-config.sh` mit den öffentlichen Schlüsseln dieses Clusters, siehe Kopf des Skripts.
-- Sicherung täglich 01:45 nach Azure (`openbao-backups/central/`, mit `SHA256SUMS`), Alarm `CentralOpenBaoBackupStale`. Den Snapshot zieht nur der aktive Node. Zurückspielen: Container mit OpenTofu und Ansible neu aufbauen, Snapshot holen, `bao operator raft snapshot restore -force <datei>`, entsiegeln mit dem alten Schlüssel.
+- Sicherung täglich 01:45 nach Azure (`openbao-backups/central/`, mit `SHA256SUMS`), Alarm `CentralOpenBaoBackupStale`. Zurückspielen: Container mit OpenTofu und Ansible neu aufbauen, Snapshot holen, `bao operator raft snapshot restore -force <datei>`, entsiegeln mit dem alten Schlüssel.
 - Einrichtung: Container in `tofu/stacks/proxmox/central-openbao.tofu`, Software und Konfiguration mit `ansible-playbook central-openbao.yml` in `ansible/`, Policies und Anmeldung mit `tofu/stacks/proxmox/install/central-openbao-config.sh`.
 
 ## Neuaufbau

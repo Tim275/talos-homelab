@@ -1,8 +1,6 @@
 locals {
   central_openbao = {
     msa2proxmox = { id = 1062, ip = "192.168.0.62", disk = proxmox_storage_zfspool.local_zfs.id }
-    nipogi      = { id = 1063, ip = "192.168.0.63", disk = proxmox_storage_lvmthin.local_lvm.id }
-    aoostar     = { id = 1064, ip = "192.168.0.64", disk = proxmox_storage_zfspool.local_zfs.id }
   }
 }
 
@@ -72,10 +70,6 @@ resource "proxmox_virtual_environment_container" "central_openbao" {
   operating_system {
     template_file_id = proxmox_download_file.debian_13[each.key].id
     type             = "debian"
-  }
-
-  lifecycle {
-    prevent_destroy = true
   }
 }
 
