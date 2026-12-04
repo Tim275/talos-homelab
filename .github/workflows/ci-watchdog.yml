@@ -16,7 +16,8 @@ on:
     branches: [main]
   workflow_dispatch: {}
 
-permissions: {}
+permissions:
+  actions: read
 
 jobs:
   notify:
@@ -26,11 +27,22 @@ jobs:
     steps:
       - name: Slack
         env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
           WEBHOOK: ${{ secrets.SLACK_WEBHOOK_URL }}
           NAME: ${{ github.event.workflow_run.name }}
           TRIGGER: ${{ github.event.workflow_run.event }}
           URL: ${{ github.event.workflow_run.html_url }}
         run: |
+          if [ -n "$RUN" ]; then
+            api="repos/$GITHUB_REPOSITORY/actions/runs/$RUN"
+            rejected=$(gh api "$api/approvals" --jq 'any(.[]; .state == "rejected")') || rejected=unknown
+            failed=$(gh api "$api/jobs?per_page=100" --jq '[.jobs[].steps[]? | select(.conclusion == "failure")] | length') || failed=unknown
+            if [ "$rejected" = "true" ] && [ "$failed" = "0" ]; then
+              echo "Freigabe abgelehnt, kein Fehler"
+              exit 0
+            fi
+          fi
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             msg="CI-Waechter: Testnachricht"
           else
