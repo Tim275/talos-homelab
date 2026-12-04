@@ -71,6 +71,10 @@ resource "proxmox_virtual_environment_container" "central_openbao" {
     template_file_id = proxmox_download_file.debian_13[each.key].id
     type             = "debian"
   }
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "proxmox_virtual_environment_firewall_options" "central_openbao" {
