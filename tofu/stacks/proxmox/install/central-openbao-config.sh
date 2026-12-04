@@ -32,7 +32,6 @@ if ! bao read auth/userpass/users/timour >/dev/null 2>&1; then
 fi
 
 bao secrets list -format=json | jq -e '."kv/"' >/dev/null || bao secrets enable -path=kv -version=2 kv
-bao operator raft autopilot set-config -cleanup-dead-servers=true -min-quorum=3 >/dev/null
 bao auth list -format=json | jq -e ".\"k8s-$STAGE/\"" >/dev/null || bao auth enable -path="k8s-$STAGE" jwt
 
 bao write "auth/k8s-$STAGE/config" \
