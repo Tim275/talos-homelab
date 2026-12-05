@@ -19,7 +19,7 @@ kv/customers/<namespace>/<schlüssel>   Store openbao-customers   Rolle eso-cust
 
 - Oberfläche: `https://openbao.timourhomelab.org` (nur über VPN), Method **OIDC**, Rolle `admin`. Zugelassen ist die Keycloak-Gruppe `cluster-admins`, das Token gilt eine Stunde. Mit der Method LDAP scheitert jeder Login mit `permission denied`, eingerichtet ist nur OIDC.
 - Direkt am Dienst, am Gateway vorbei: `kubectl -n openbao port-forward svc/openbao-active 18200:8200`, dann `BAO_ADDR=https://127.0.0.1:18200 BAO_SKIP_VERIFY=true bao status`.
-- OpenBao entsiegelt sich selbst. Seal `static` mit dem Schlüssel aus dem Secret `openbao-seal-key`, das External Secrets über den Store `openbao-central-seal` aus dem zentralen Tresor holt, kein Cloud-KMS. Ein Recovery-Key (1 von 1), er liegt im Passwort-Manager.
+- OpenBao entsiegelt sich selbst. Seal `static` mit dem Schlüssel aus dem Secret `openbao-seal-key`, kein Cloud-KMS. Das Secret legt `mise run bootstrap-secrets` beim Neuaufbau an, der Schlüssel liegt im Passwort-Manager, ebenso der Recovery-Key (1 von 1).
 - Ein Eintrag endgültig löschen: Oberfläche, Secret öffnen, Delete, **Destroy all versions**. „Delete this version“ lässt sich rückgängig machen, „Destroy this version“ lässt einen leeren Eintrag stehen.
 - `PUT`, `PATCH` und `DELETE` lässt die WAF am Gateway nur für Hosts mit Ausnahme in `coraza-waf.yaml` durch, für OpenBao gilt die Regel 1100025. Ein leeres 403 kommt von der WAF, `{"errors":["permission denied"]}` von OpenBao, siehe [403 ohne Inhalt](network.md#403-ohne-inhalt).
 
@@ -41,29 +41,11 @@ kubectl -n external-secrets logs deploy/external-secrets --since=10m | grep <nam
 - `could not get secret data from provider` ohne weitere Meldung → Namespace ist für den Store nicht freigegeben (`conditions` am ClusterSecretStore) oder der Schlüssel fehlt.
 - Store selbst prüfen: `kubectl get clustersecretstore` muss `Valid` zeigen.
 
-## Zentraler Tresor
-
-OpenBao außerhalb von Kubernetes, Container 1062 auf msa2 (`192.168.0.62`), erreichbar unter `https://192.168.0.60:8200` (Zertifikat auch für `bao.timourhomelab.org`). Er hält die festen Werte je Umgebung unter `kv/<umgebung>/platform/…`. Im prod-Cluster liest External Secrets sie über den Store `openbao-central` und schreibt sie per `pushsecret-bootstrap-values` in den Cluster-Tresor. Jeder Cluster meldet sich an seinem eigenen Mount `k8s-<umgebung>` an und liest nur seine Umgebung.
-
-```bash
-ssh root@192.168.0.62
-export BAO_ADDR=https://127.0.0.1:8200 BAO_CACERT=/opt/openbao/tls/ca.crt BAO_TLS_SERVER_NAME=bao.timourhomelab.org
-bao status
-bao login -method=userpass username=timour
-```
-
-- Nach einem Neustart von msa2 ist er versiegelt: `bao operator unseal`, Schlüssel aus dem Passwort-Manager. Laufende Cluster arbeiten weiter, nur neue oder geänderte Werte kommen nicht an.
-- Neuer oder geänderter Wert: in der Oberfläche oder per `bao kv put -mount=kv prod/platform/<komponente>/<secret> <feld>=-`, für einen neuen Schlüssel zusätzlich ein Eintrag in `overlays/prod/central-openbao.yaml` und `pushsecret-bootstrap-values.yaml`.
-- Neue Umgebung: `STAGE=staging ISSUER=<issuer des clusters> bash central-openbao-config.sh` mit den öffentlichen Schlüsseln dieses Clusters, siehe Kopf des Skripts.
-- Sicherung täglich 01:45 nach Azure (`openbao-backups/central/`, mit `SHA256SUMS`), Alarm `CentralOpenBaoBackupStale`. Zurückspielen: Container mit OpenTofu und Ansible neu aufbauen, Snapshot holen, `bao operator raft snapshot restore -force <datei>`, entsiegeln mit dem alten Schlüssel.
-- Einrichtung: Container in `tofu/stacks/proxmox/central-openbao.tofu`, Software und Konfiguration mit `ansible-playbook central-openbao.yml` in `ansible/`, Policies und Anmeldung mit `tofu/stacks/proxmox/install/central-openbao-config.sh`.
-
 ## Neuaufbau
 
 1. Workflow `tofu-root-cd` von Hand starten, Plan lesen, Umgebung `tofu-apply` freigeben.
-2. Workflow `cluster-bootstrap` mit `apply` starten und freigeben: CRDs, Argo CD, root. Ohne `apply` ist es ein Trockenlauf.
-3. Argo CD rollt aus; External Secrets holt Seal-Key und feste Werte aus dem zentralen Tresor.
-4. `OpenBaoRestore` anlegen, damit generierte Passwörter aus dem Snapshot zurückkommen.
+2. Am eigenen Rechner mit der kubeconfig des neuen Clusters: Seal-Key aus dem Passwort-Manager nach `OPENBAO_SEAL_KEY`, dann `mise run pve-rook-export`. Der Task holt die Ceph-Zugänge aus Proxmox und legt Seal-Key und Ceph-Secrets im Cluster an.
+3. Workflow `cluster-bootstrap` mit `apply` starten und freigeben: CRDs, Argo CD, root. Ohne `apply` ist es ein Trockenlauf. Fehlt der Seal-Key, bricht er ab.
+4. `OpenBaoRestore` anlegen: feste Werte und generierte Passwörter kommen aus dem Snapshot zurück.
 
-Beide Workflows laufen auf dem Runner `bootstrap` (Container 1061 auf msa2) und holen ihre Secrets per ID-Token aus `kv/prod/pipeline/cluster`. Schritt 3 klappt nur, wenn die Talos-Geheimnisse den Neuaufbau überleben, sonst kennt der zentrale Tresor die Schlüssel des neuen Clusters nicht.
-
+Beide Workflows laufen auf dem Runner `bootstrap` (Container 1061 auf msa2) und lesen ihre Zugänge aus den GitHub-Secrets.
