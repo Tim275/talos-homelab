@@ -22,7 +22,8 @@ resource "proxmox_virtual_environment_container" "central_openbao" {
   node_name     = each.key
   vm_id         = each.value.id
   unprivileged  = true
-  start_on_boot = true
+  start_on_boot = false
+  started       = false
 
   initialization {
     hostname = "bao-${each.key}"
