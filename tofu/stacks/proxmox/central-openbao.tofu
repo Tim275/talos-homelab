@@ -97,7 +97,16 @@ resource "proxmox_virtual_environment_firewall_rules" "central_openbao" {
     action = "ACCEPT"
     proto  = "tcp"
     dport  = "8200"
-    source = proxmox_virtual_environment_firewall_alias.lan.name
+    source = "+dc/${proxmox_virtual_environment_firewall_ipset.management.name}"
+  }
+
+  rule {
+    type    = "in"
+    action  = "ACCEPT"
+    proto   = "tcp"
+    dport   = "8200"
+    source  = "192.168.0.61"
+    comment = "runner bootstrap"
   }
 
   rule {
