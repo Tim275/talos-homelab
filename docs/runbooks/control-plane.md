@@ -190,3 +190,4 @@ kubectl describe node <node> | grep -A8 Conditions
 
 - Alle betroffenen Nodes liegen auf einem Proxmox-Host → [ProxmoxHostDown](hosts.md#proxmoxhostdown)
 - Verteilt über Hosts → Netz oder Control Plane: [ControlPlaneNodeDown](#controlplanenodedown)
+<!-- # -->

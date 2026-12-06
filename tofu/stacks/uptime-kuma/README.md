@@ -6,3 +6,4 @@ Apply läuft über `tofu-cd.yml` nach dem Merge, lokal `tofu plan` mit `TF_VAR_u
 `TF_VAR_telegram_bot_token` (Secret `telegram-bot-token` in `monitoring`) und `TF_VAR_slack_webhook_url`.
 Geprüft wird der Weg über Tunnel und Gateway, Drova per Keyword, weil `/health` auch bei totem Backend 200 liefert.
 `tofu output status_page_url` ist die URL fürs Homepage-Widget.
+<!-- # -->

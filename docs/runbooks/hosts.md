@@ -140,3 +140,4 @@ ssh root@<ip> 'smartctl -a /dev/<device> | grep -iE "media|error"'
 ```
 
 Weiter wie bei [SSDSmartHealthFailed](#ssdsmarthealthfailed).
+<!-- # -->

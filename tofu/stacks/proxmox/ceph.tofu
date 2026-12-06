@@ -25,3 +25,4 @@ resource "proxmox_ceph_pool" "this" {
   pg_num            = each.value.pg_num
   pg_autoscale_mode = "on"
 }
+#
