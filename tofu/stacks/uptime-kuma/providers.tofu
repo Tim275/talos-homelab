@@ -26,3 +26,4 @@ provider "uptimekuma" {
   per_attempt_timeout = "10s"
   timeout             = "60s"
 }
+#

@@ -77,3 +77,4 @@ min by (topic) (kafka_cluster_partition_insyncreplicascount{namespace="drova"})
 
 - Offline heißt: alle Replikas im ISR sind weg. War der ISR vorher schon geschrumpft, reicht ein toter Broker. Zuerst die Nodes der Broker prüfen, oft liegen mehrere auf demselben Host.
 - KRaft-Quorum weg (Controller-Pods nicht Ready) → keine Leader-Wahl, egal wie viele Broker laufen.
+<!-- # -->

@@ -42,3 +42,4 @@ argocd app sync --core -l app.kubernetes.io/part-of=tenants
 ```bash
 kubectl get configuration crossplane-apis
 ```
+<!-- # -->

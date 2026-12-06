@@ -109,3 +109,4 @@ service=$(printf '%s\n' $SERVICES | head -1)
 redirect=$(jq -rn --arg u "https://$ADDRESS-$service.$domain/" '$u | @uri')
 api PUT "/users/$uid/execute-actions-email?client_id=$service-$CUSTOMER&redirect_uri=$redirect" -d '["VERIFY_EMAIL","UPDATE_PASSWORD","CONFIGURE_TOTP"]'
 echo "invitation sent for $CUSTOMER" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+#

@@ -18,3 +18,4 @@ resource "proxmox_storage_lvmthin" "local_lvm" {
   nodes        = ["nipogi"]
   content      = ["images", "rootdir"]
 }
+#

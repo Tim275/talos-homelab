@@ -65,3 +65,4 @@ kubectl -n drova describe pod <pod> | grep -A6 "Last State"
 
 - `OOMKilled` → Limits in `drova-gitops` anheben
 - Kurz nach einem Deploy → in `drova-gitops` zurückrollen, dann `drova-prod` manuell syncen
+<!-- # -->

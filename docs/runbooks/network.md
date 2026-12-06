@@ -184,3 +184,4 @@ kubectl -n cloudflared get pods
 - Öffentlich 530, über `--resolve` 200 → Tunnel: [CloudflaredAllDown](#cloudflaredalldown)
 - Beides scheitert → Gateway oder App: [HomelabEdgeDown](#homelabedgedown)
 - Nur drova betroffen → [Fehler-Burn](drova.md#fehler-burn)
+<!-- # -->

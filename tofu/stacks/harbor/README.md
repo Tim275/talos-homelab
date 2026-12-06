@@ -11,3 +11,4 @@ Projekte und Robots sind von Hand angelegt und stehen in `imports.tofu`, auf ein
 Den GC-Zeitplan setzt nur der Stack: ein von Hand angelegter Zeitplan lässt `harbor_garbage_collection` mit 412 scheitern,
 vorher in der Oberfläche auf „None“ stellen.
 An der WAF des Gateways gilt für `harbor.timourhomelab.org` eine Ausnahme für `PUT`, `PATCH` und `DELETE` (Regel 1100020). Ohne sie scheitern Löschen und Ändern in der Oberfläche mit einem leeren 403.
+<!-- # -->

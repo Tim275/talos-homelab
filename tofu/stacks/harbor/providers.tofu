@@ -24,3 +24,4 @@ provider "harbor" {
   password = var.harbor_password
   insecure = false
 }
+#
