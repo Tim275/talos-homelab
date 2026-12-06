@@ -1,0 +1,41 @@
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: verify-drova-signatures
+spec:
+  failurePolicy: Fail
+  validationActions: [Deny]
+  webhookConfiguration:
+    timeoutSeconds: 30
+  evaluation:
+    background:
+      enabled: false
+  autogen:
+    podControllers:
+      controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  matchImageReferences:
+    - glob: "harbor.staging.timourhomelab.org/drova/*"
+  credentials:
+    secrets: [harbor-pull]
+  validationConfigurations:
+    mutateDigest: false
+    verifyDigest: false
+    required: true
+  attestors:
+    - name: github
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: '^https://github\.com/Tim275/drova/\.github/workflows/docker-build-push\.yaml@.+$'
+        ctlog:
+          url: https://rekor.sigstore.dev
+  validations:
+    - expression: "images.containers.map(i, verifyImageSignatures(i, [attestors.github])).all(e, e > 0)"
+      message: "drova images must be signed by the drova build workflow."

@@ -1,135 +1,88 @@
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata:
   name: disallow-latest-tag
 spec:
   failurePolicy: Fail
-  background: true
-  rules:
-    # Enforce, 0 violations after soak
-    - name: require-image-tag
-      match:
-        any:
-          - resources:
-              kinds: ["Pod"]
-      exclude:
-        any:
-          - resources:
-              namespaces: ["kube-system", "kyverno", "argocd", "kubevirt"]
-      validate:
-        failureAction: Enforce
-        message: "Using a mutable image tag like ':latest' is not allowed; pin a version."
-        pattern:
-          spec:
-            containers:
-              - image: "!*:latest"
+  validationActions: [Deny]
+  autogen:
+    podControllers:
+      controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  matchConditions:
+    - name: exclude-namespaces
+      expression: "!(request.namespace in ['kube-system', 'kyverno', 'argocd', 'kubevirt'])"
+  variables:
+    - name: images
+      expression: >-
+        object.spec.containers.map(c, c.image) +
+        (has(object.spec.initContainers) ? object.spec.initContainers.map(c, c.image) : [])
+  validations:
+    - expression: "variables.images.all(i, i.contains('@') || i.matches(':[^/]+$'))"
+      message: "An image tag or digest is required."
+    - expression: "variables.images.all(i, !i.endsWith(':latest'))"
+      message: "Using a mutable image tag like ':latest' is not allowed; pin a version."
 ---
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata:
-  name: audit-require-requests
+  name: require-requests-limits
 spec:
-  failurePolicy: Ignore
-  background: true
-  rules:
-    - name: require-cpu-memory-requests
-      match:
-        any:
-          - resources:
-              kinds: ["Pod"]
-      exclude:
-        any:
-          - resources:
-              namespaces: ["kube-system", "kyverno", "argocd"]
-      validate:
-        failureAction: Audit
-        message: "CPU and memory resource requests should be set."
-        pattern:
-          spec:
-            containers:
-              - resources:
-                  requests:
-                    cpu: "?*"
-                    memory: "?*"
+  failurePolicy: Fail
+  validationActions: [Deny]
+  autogen:
+    podControllers:
+      controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  matchConditions:
+    - name: exclude-namespaces
+      expression: "!(request.namespace in ['kube-system', 'kyverno', 'argocd'])"
+  validations:
+    - expression: >-
+        object.spec.containers.all(c, has(c.resources) && has(c.resources.requests) &&
+        'cpu' in c.resources.requests && 'memory' in c.resources.requests)
+      message: "CPU and memory requests are required."
+    - expression: >-
+        object.spec.containers.all(c, has(c.resources) && has(c.resources.limits) &&
+        'memory' in c.resources.limits)
+      message: "A memory limit is required."
 ---
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
-metadata:
-  name: audit-require-limits
-spec:
-  failurePolicy: Ignore
-  background: true
-  rules:
-    - name: require-memory-limits
-      match:
-        any:
-          - resources:
-              kinds: ["Pod"]
-      exclude:
-        any:
-          - resources:
-              namespaces: ["kube-system", "kyverno", "argocd"]
-      validate:
-        failureAction: Audit
-        message: "A memory limit should be set (prevents node OOM + enables the memory alerts)."
-        pattern:
-          spec:
-            containers:
-              - resources:
-                  limits:
-                    memory: "?*"
----
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
-metadata:
-  name: verify-drova-signatures
-spec:
-  webhookConfiguration:
-    failurePolicy: Fail  # fail-closed: webhook outage must not silently bypass this gate
-    timeoutSeconds: 30
-  background: false
-  rules:
-    # Enforce
-    - name: verify-cosign-keyless
-      match:
-        any:
-          - resources:
-              kinds: ["Pod"]
-      verifyImages:
-        - imageReferences:
-            - "ghcr.io/tim275/drova/*"
-          failureAction: Enforce
-          mutateDigest: false
-          verifyDigest: false
-          required: true
-          attestors:
-            - entries:
-                - keyless:
-                    subject: "https://github.com/Tim275/drova/.github/workflows/docker-build-push.yaml@*"
-                    issuer: "https://token.actions.githubusercontent.com"
-                    rekor:
-                      url: https://rekor.sigstore.dev
----
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
 metadata:
   name: openbao-priority
 spec:
   failurePolicy: Ignore
-  background: false
-  rules:
-    # the operator has no priority field; the api needs class and value together
-    - name: platform-critical
-      match:
-        any:
-          - resources:
-              kinds: ["Pod"]
-              namespaces: ["openbao"]
-              selector:
-                matchLabels:
-                  openbao.org/component: openbaocluster
-      mutate:
-        patchStrategicMerge:
-          spec:
-            priorityClassName: platform-critical
-            priority: 450000000
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [pods]
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: openbao
+    objectSelector:
+      matchLabels:
+        openbao.org/component: openbaocluster
+  # the operator has no priority field; the api needs class and value together
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{
+            spec: Object.spec{
+              priorityClassName: "platform-critical",
+              priority: 450000000
+            }
+          }
