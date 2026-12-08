@@ -12,7 +12,7 @@ locals {
   }
 }
 
-# size 3 auf je einer Platte pro Klasse: Muster, kein Schutz vor Plattenausfall
+# size 2 auf je einer Platte pro Klasse: Muster, kein Schutz vor Plattenausfall
 resource "proxmox_ceph_pool" "this" {
   for_each = local.ceph_pools
 
@@ -20,8 +20,8 @@ resource "proxmox_ceph_pool" "this" {
   name              = each.key
   application       = each.value.application
   crush_rule        = each.value.crush_rule
-  size              = 3
-  min_size          = 2
+  size              = 2
+  min_size          = 1
   pg_num            = each.value.pg_num
   pg_autoscale_mode = "on"
 }
