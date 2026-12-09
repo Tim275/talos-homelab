@@ -1,0 +1,136 @@
+#!/bin/sh
+# nach cluster-bootstrap; ohne "apply" ein Trockenlauf
+set -eu
+d=--dry-run=server
+[ "${1:-}" = apply ] && d=
+dry() { [ -n "$d" ] && echo "trocken: $*"; }
+B=openbaorestores.kubebao.org
+E=externalsecrets.external-secrets.io
+V=restores.velero.io
+T0=$(kubectl get namespace kube-system -o jsonpath='{.metadata.creationTimestamp}')
+t0s=$(jq -rn --arg t "$T0" '$t | fromdateiso8601')
+s=$(date +%s)
+age=$(( s - t0s ))
+took() {
+  n=$(date +%s)
+  echo "$1: $(( n - s )) s, $(( (n - t0s) / 60 )) min seit Neuaufbau" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  s=$n
+}
+echo "Cluster seit $T0; nur Backups davor"
+if [ "$age" -gt 43200 ] && [ -z "$d" ]; then
+  echo "Cluster ist aelter als 12 h, Restore nur direkt nach einem Neuaufbau"; exit 1
+fi
+
+echo "== OpenBao"
+kubectl -n openbao wait "$E/openbao-backup-s3" --for=condition=Ready --timeout=900s
+s3=http://192.168.0.59:7480/openbao-backups
+s3get() {
+  printf 'user = "%s:%s"\n' \
+    "$(kubectl -n openbao get secret openbao-backup-s3 -o jsonpath='{.data.accessKeyId}' | base64 -d)" \
+    "$(kubectl -n openbao get secret openbao-backup-s3 -o jsonpath='{.data.secretAccessKey}' | base64 -d)" \
+    | curl -sSf -K - --aws-sigv4 aws:amz:us-east-1:s3 "$s3$1"
+}
+if kubectl -n openbao get "$B" -o json | jq -e '[.items[] | select(.status.restart.completedAt != null)] | length > 0' >/dev/null; then
+  echo "OpenBao ist schon zurueckgespielt"
+else
+  key=$(s3get "?list-type=2&prefix=clusters/openbao/openbao/" \
+    | awk -v RS='<Contents>' 'match($0, /<Key>[^<]*[.]snap<\/Key>/) { k = substr($0, RSTART + 5, RLENGTH - 11)
+        match($0, /<LastModified>[^<]*</); print substr($0, RSTART + 14, RLENGTH - 15), k }' \
+    | sort | awk -v t="$T0" '$1 < t { k = $2 } END { print k }')
+  [ -n "$key" ] || { echo "kein OpenBao-Snapshot vor $T0"; exit 1; }
+  dig=$(s3get "/$key" | sha256sum | cut -d' ' -f1)
+  name=restore-$(date -u +%Y%m%d%H%M)
+  echo "Snapshot $key"
+  active() { kubectl -n openbao get endpointslices -l kubernetes.io/service-name=openbao-active -o jsonpath='{.items[0].endpoints[0].targetRef.name}'; }
+  old=$(kubectl -n openbao exec "$(active)" -c openbao -- sh -c 'BAO_CACERT=/etc/bao/tls/ca.crt bao status -format=json' | jq -r '.cluster_id // empty')
+  [ -n "$old" ] || { echo "Cluster-ID des leeren Tresors nicht lesbar"; exit 1; }
+  voters=$(kubectl -n openbao get openbaocluster openbao -o jsonpath='{.spec.replicas}')
+  jq -n --arg n "$name" --arg k "$key" --arg dg "sha256:$dig" '{apiVersion: "kubebao.org/v1alpha1", kind: "OpenBaoRestore",
+    metadata: {name: $n, namespace: "openbao"},
+    spec: {cluster: "openbao", force: true, source: {key: $k, expectedDigest: $dg, target: {provider: "s3",
+      endpoint: "http://ceph-rgw.rook-ceph.svc:80", bucket: "openbao-backups", region: "us-east-1",
+      s3: {usePathStyle: true}, credentialsSecretRef: {name: "openbao-backup-s3"}}}}}' | kubectl create ${d:+"$d"} -f -
+  if ! dry "Rolle openbao-operator auf den neuen Cluster, Resume bestaetigen"; then
+    kubectl -n openbao wait "$B/$name" --timeout=1800s \
+      --for=jsonpath='{.status.conditions[?(@.type=="RecoveryReleased")].reason}'=AwaitingAcknowledgement
+    uid=$(kubectl -n openbao get openbaocluster openbao -o jsonpath='{.metadata.uid}')
+    kubectl -n openbao create token openbao-admin --audience openbao --duration 10m \
+      | kubectl -n openbao exec -i "$(active)" -c openbao -- sh -c '
+        read -r JWT || [ -n "$JWT" ]
+        set -e
+        export BAO_CACERT=/etc/bao/tls/ca.crt
+        BAO_TOKEN=$(bao write -field=token auth/jwt-operator/login role=admin jwt="$JWT")
+        export BAO_TOKEN
+        trap "bao token revoke -self" EXIT
+        bao write auth/jwt-operator/role/openbao-operator role_type=jwt bound_audiences="urn:openbao:controller:'"$uid"'"
+        bao status -format=json | grep -q "sealed.: false"
+        bao status -format=json | grep cluster_id | grep -qv "'"$old"'"
+        [ "$(bao operator raft list-peers -format=json | grep -c "voter.: true")" = "'"$voters"'" ]'
+    kubectl -n openbao annotate "$B" "$name" --overwrite \
+      openbao.org/restore-acknowledge="$(kubectl -n openbao get "$B" "$name" -o jsonpath='{.metadata.uid}')/Resume"
+    kubectl -n openbao wait "$B/$name" --timeout=1800s \
+      --for=jsonpath='{.status.conditions[?(@.type=="RecoveryReleased")].reason}'=Resumed
+  fi
+fi
+dry "alle ExternalSecrets neu lesen" || kubectl get "$E" -A --no-headers | while read -r n e _; do
+  kubectl -n "$n" annotate "$E" "$e" force-sync="$(date +%s)" --overwrite >/dev/null
+done
+took OpenBao
+
+echo "== Velero"
+kubectl -n velero wait backupstoragelocations.velero.io/cluster-backups --for=jsonpath='{.status.phase}'=Available --timeout=900s
+before() {
+  kubectl -n velero get backups.velero.io -l velero.io/schedule-name="$1" -o json \
+    | jq -r --arg t "$T0" '[.items[] | select(.status.phase == "Completed" and .status.completionTimestamp < $t)]
+        | sort_by(.status.completionTimestamp) | last | .metadata.name // empty'
+}
+restored() { kubectl -n velero get "$V" -o json | jq -e --arg b "$1" '[.items[] | select(.spec.backupName == $b)] | length > 0' >/dev/null; }
+restore() {
+  echo "Restore aus $1 fuer $2"
+  jq -n --arg b "$1" --argjson ns "$2" '{apiVersion: "velero.io/v1", kind: "Restore",
+    metadata: {name: ("restore-" + $b), namespace: "velero"},
+    spec: {backupName: $b, includedNamespaces: $ns, excludedResources: ["pods"]}}' | kubectl create ${d:+"$d"} -f -
+  dry "warten auf restore-$1" || kubectl -n velero wait "$V/restore-$1" --for=jsonpath='{.status.phase}'=Completed --timeout=3600s
+}
+
+b=$(before tier1-stateful-apps)
+[ -n "$b" ] || { echo "kein Backup tier1-stateful-apps vor $T0"; exit 1; }
+if restored "$b"; then echo "$b ist schon zurueckgespielt"; else
+  ns=$(for n in forgejo uptime-kuma pgadmin; do
+    if [ -n "$(kubectl -n "$n" get pvc -o name 2>/dev/null)" ]; then echo "$n hat schon eine PVC, uebersprungen" >&2; else echo "$n"; fi
+  done | jq -Rsc 'split("\n") | map(select(. != ""))')
+  [ "$ns" = "[]" ] || restore "$b" "$ns"
+fi
+
+b=$(before tier1-grafana)
+[ -n "$b" ] || { echo "kein Backup tier1-grafana vor $T0"; exit 1; }
+if restored "$b"; then echo "$b ist schon zurueckgespielt"; elif dry "grafana sperren, auf 0, PVC loeschen"; then
+  restore "$b" '["grafana"]'
+else
+  trap "kubectl -n argocd patch appproject platform --type merge -p '{\"spec\":{\"syncWindows\":[]}}'" EXIT
+  kubectl -n argocd patch appproject platform --type merge -p \
+    '{"spec":{"syncWindows":[{"kind":"deny","schedule":"* * * * *","duration":"2h","applications":["grafana","grafana-operator"]}]}}'
+  kubectl -n grafana scale deploy grafana-operator grafana-deployment --replicas=0
+  kubectl -n grafana wait pod -l app=grafana --for=delete --timeout=300s
+  kubectl -n grafana delete pvc grafana-data --ignore-not-found --wait=true
+  restore "$b" '["grafana"]'
+fi
+took Velero
+
+echo "== Elasticsearch"
+P=$(kubectl -n elastic-system get pod -l elasticsearch.k8s.elastic.co/cluster-name=production-cluster -o jsonpath='{.items[0].metadata.name}')
+es() {
+  printf 'user = "elastic:%s"\n' "$(kubectl -n elastic-system get secret production-cluster-es-elastic-user -o jsonpath='{.data.elastic}' | base64 -d)" \
+    | kubectl -n elastic-system exec -i "$P" -c elasticsearch -- curl -sSf -K - \
+      --cacert /usr/share/elasticsearch/config/http-certs/ca.crt -H 'Content-Type: application/json' "$@"
+}
+u=https://production-cluster-es-http.elastic-system.svc:9200/_snapshot/ceph-s3-snapshots
+t0ms=$(( t0s * 1000 ))
+snap=$(es "$u/_all?index_names=false" | jq -r --argjson t "$t0ms" '[.snapshots[] | select(.state == "SUCCESS" and .start_time_in_millis < $t)]
+  | sort_by(.start_time_in_millis) | last | .snapshot // empty')
+[ -n "$snap" ] || { echo "kein ES-Snapshot vor $T0"; exit 1; }
+echo "Snapshot $snap; ersetzt gleichnamige Datenstroeme samt Indizes"
+dry "ES-Restore $snap" || es -X POST "$u/$snap/_restore?wait_for_completion=true" \
+  -d '{"indices": "logs-*", "include_global_state": false}' | jq -c '.snapshot.shards'
+took Elasticsearch
+
