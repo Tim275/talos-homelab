@@ -1,5 +1,5 @@
 #!/bin/sh
-# nach cluster-bootstrap; ohne "apply" ein Trockenlauf
+# nach cluster-bootstrap; ohne "apply" ein Trockenlauf, BEFORE=<UTC-Zeit> waehlt aeltere Backups
 set -eu
 d=--dry-run=server
 [ "${1:-}" = apply ] && d=
@@ -16,7 +16,10 @@ took() {
   echo "$1: $(( n - s )) s, $(( (n - t0s) / 60 )) min seit Neuaufbau" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
   s=$n
 }
-echo "Cluster seit $T0; nur Backups davor"
+cut=$(jq -rn --arg t "${BEFORE:-$T0}" '$t | fromdateiso8601 | todate') || { echo "BEFORE im Format 2026-12-01T03:00:00Z"; exit 1; }
+cuts=$(jq -rn --arg t "$cut" '$t | fromdateiso8601')
+[ "$cuts" -le "$t0s" ] || { echo "BEFORE liegt nach dem Neuaufbau ($T0)"; exit 1; }
+echo "Cluster seit $T0; nur Backups vor $cut"
 if [ "$age" -gt 43200 ] && [ -z "$d" ]; then
   echo "Cluster ist aelter als 12 h, Restore nur direkt nach einem Neuaufbau"; exit 1
 fi
@@ -36,8 +39,8 @@ else
   key=$(s3get "?list-type=2&prefix=clusters/openbao/openbao/" \
     | awk -v RS='<Contents>' 'match($0, /<Key>[^<]*[.]snap<\/Key>/) { k = substr($0, RSTART + 5, RLENGTH - 11)
         match($0, /<LastModified>[^<]*</); print substr($0, RSTART + 14, RLENGTH - 15), k }' \
-    | sort | awk -v t="$T0" '$1 < t { k = $2 } END { print k }')
-  [ -n "$key" ] || { echo "kein OpenBao-Snapshot vor $T0"; exit 1; }
+    | sort | awk -v t="$cut" '$1 < t { k = $2 } END { print k }')
+  [ -n "$key" ] || { echo "kein OpenBao-Snapshot vor $cut"; exit 1; }
   dig=$(s3get "/$key" | sha256sum | cut -d' ' -f1)
   name=restore-$(date -u +%Y%m%d%H%M)
   echo "Snapshot $key"
@@ -81,7 +84,7 @@ echo "== Velero"
 kubectl -n velero wait backupstoragelocations.velero.io/cluster-backups --for=jsonpath='{.status.phase}'=Available --timeout=900s
 before() {
   kubectl -n velero get backups.velero.io -l velero.io/schedule-name="$1" -o json \
-    | jq -r --arg t "$T0" '[.items[] | select(.status.phase == "Completed" and .status.completionTimestamp < $t)]
+    | jq -r --arg t "$cut" '[.items[] | select(.status.phase == "Completed" and .status.completionTimestamp < $t)]
         | sort_by(.status.completionTimestamp) | last | .metadata.name // empty'
 }
 restored() { kubectl -n velero get "$V" -o json | jq -e --arg b "$1" '[.items[] | select(.spec.backupName == $b)] | length > 0' >/dev/null; }
@@ -94,7 +97,7 @@ restore() {
 }
 
 b=$(before tier1-stateful-apps)
-[ -n "$b" ] || { echo "kein Backup tier1-stateful-apps vor $T0"; exit 1; }
+[ -n "$b" ] || { echo "kein Backup tier1-stateful-apps vor $cut"; exit 1; }
 if restored "$b"; then echo "$b ist schon zurueckgespielt"; else
   ns=$(for n in forgejo uptime-kuma pgadmin; do
     if [ -n "$(kubectl -n "$n" get pvc -o name 2>/dev/null)" ]; then echo "$n hat schon eine PVC, uebersprungen" >&2; else echo "$n"; fi
@@ -103,7 +106,7 @@ if restored "$b"; then echo "$b ist schon zurueckgespielt"; else
 fi
 
 b=$(before tier1-grafana)
-[ -n "$b" ] || { echo "kein Backup tier1-grafana vor $T0"; exit 1; }
+[ -n "$b" ] || { echo "kein Backup tier1-grafana vor $cut"; exit 1; }
 if restored "$b"; then echo "$b ist schon zurueckgespielt"; elif dry "grafana sperren, auf 0, PVC loeschen"; then
   restore "$b" '["grafana"]'
 else
@@ -128,10 +131,10 @@ es() {
 }
 h=https://production-cluster-es-http.elastic-system.svc:9200
 u=$h/_snapshot/ceph-s3-snapshots
-t0ms=$(( t0s * 1000 ))
-snap=$(es "$u/_all?index_names=false" | jq -r --argjson t "$t0ms" '[.snapshots[] | select(.state == "SUCCESS" and .start_time_in_millis < $t)]
+cutms=$(( cuts * 1000 ))
+snap=$(es "$u/_all?index_names=false" | jq -r --argjson t "$cutms" '[.snapshots[] | select(.state == "SUCCESS" and .start_time_in_millis < $t)]
   | sort_by(.start_time_in_millis) | last | .snapshot // empty')
-[ -n "$snap" ] || { echo "kein ES-Snapshot vor $T0"; exit 1; }
+[ -n "$snap" ] || { echo "kein ES-Snapshot vor $cut"; exit 1; }
 ds=$(es "$u/$snap" | jq -c '[.snapshots[0].data_streams[] | select(startswith("logs-"))]')
 live=$(es "$h/_data_stream/logs-*" | jq -r --argjson ds "$ds" '[.data_streams[].name | select(IN($ds[]))] | join(",")')
 echo "Snapshot $snap mit $(echo "$ds" | jq length) Datenstroemen; $(echo "$live" | jq -R 'split(",") | map(select(. != "")) | length') vorhandene werden ersetzt, Logs seit dem Neuaufbau bleiben nur in Loki"
