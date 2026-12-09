@@ -26,8 +26,9 @@ if [ -n "${OFFSITE_SAS_URL:-}" ] && ! grep -q '^\[offsite\]' /root/.config/rclon
 fi
 
 install -d /mnt/backup-hdd
-grep -q 'LABEL=backup-hdd' /etc/fstab ||
-  echo 'LABEL=backup-hdd /mnt/backup-hdd ext4 noauto,nofail,noatime 0 2' >>/etc/fstab
+sed -i '/^LABEL=backup-hdd /d' /etc/fstab
+grep -q '^/dev/mapper/backup-hdd ' /etc/fstab ||
+  echo '/dev/mapper/backup-hdd /mnt/backup-hdd ext4 noauto,nofail,noatime 0 2' >>/etc/fstab
 
 cat >/usr/local/sbin/backup-copy <<'SCRIPT'
 #!/bin/bash
@@ -54,8 +55,10 @@ offsite() {
 
 disk() (
   [ -e /dev/disk/by-label/backup-hdd ] || { echo "backup disk not attached"; exit 0; }
+  [ -e /dev/mapper/backup-hdd ] ||
+    cryptsetup open --key-file /root/backup-hdd.key /dev/disk/by-label/backup-hdd backup-hdd || exit 1
   mountpoint -q "$mnt" || mount "$mnt" || exit 1
-  trap 'umount "$mnt"' EXIT
+  trap 'umount "$mnt"; cryptsetup close backup-hdd' EXIT
 
   # never deletes, prune by hand if the disk fills
   radosgw-admin bucket list | jq -r '.[]' | grep -E "$buckets" | while read -r bucket; do
