@@ -75,7 +75,7 @@ Voll-Disaster-RTO realistisch: 20-90min für komplette tenant-restore.
 
 ```
 1. PRE-WORK (immer parat):
-   ✓ ~/.kube/homelab-admin.yaml (X.509 kubeconfig, `mise run kubeconfigs`)
+   ✓ ~/.kube/homelab-admin.yaml (X.509 kubeconfig, `tofu/stacks/cluster/scripts/kubeconfigs.sh`)
    ✓ talosconfig mit aktueller CA (`talosctl -n 192.168.0.101 version` muss antworten)
    ✓ Diese Datei mit Backup-Liste
 

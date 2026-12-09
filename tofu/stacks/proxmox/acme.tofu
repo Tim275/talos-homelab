@@ -1,4 +1,4 @@
-# ACME-Konto "default" legt `mise run pve-acme` an, die API erlaubt das nur root@pam
+# ACME-Konto "default" legt `scripts/acme.sh` an, die API erlaubt das nur root@pam
 resource "proxmox_acme_dns_plugin" "cloudflare" {
   plugin = "cloudflare"
   api    = "cf"
