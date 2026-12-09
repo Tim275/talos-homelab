@@ -19,7 +19,7 @@ kv/customers/<namespace>/<schlüssel>   Store openbao-customers   Rolle eso-cust
 
 - Oberfläche: `https://openbao.timourhomelab.org` (nur über VPN), Method **OIDC**, Rolle `admin`. Zugelassen ist die Keycloak-Gruppe `cluster-admins`, das Token gilt eine Stunde. Mit der Method LDAP scheitert jeder Login mit `permission denied`, eingerichtet ist nur OIDC.
 - Direkt am Dienst, am Gateway vorbei: `kubectl -n openbao port-forward svc/openbao-active 18200:8200`, dann `BAO_ADDR=https://127.0.0.1:18200 BAO_SKIP_VERIFY=true bao status`.
-- OpenBao entsiegelt sich selbst. Seal `static` mit dem Schlüssel aus dem Secret `openbao-seal-key`, kein Cloud-KMS. Das Secret legt `mise run bootstrap-secrets` beim Neuaufbau an, der Schlüssel liegt im Passwort-Manager, ebenso der Recovery-Key (1 von 1).
+- OpenBao entsiegelt sich selbst. Seal `static` mit dem Schlüssel aus dem Secret `openbao-seal-key`, kein Cloud-KMS. Das Secret legt `.github/scripts/bootstrap-secrets.sh` beim Neuaufbau an, der Schlüssel liegt im Passwort-Manager, ebenso der Recovery-Key (1 von 1).
 - Ein Eintrag endgültig löschen: Oberfläche, Secret öffnen, Delete, **Destroy all versions**. „Delete this version“ lässt sich rückgängig machen, „Destroy this version“ lässt einen leeren Eintrag stehen.
 - `PUT`, `PATCH` und `DELETE` lässt die WAF am Gateway nur für Hosts mit Ausnahme in `coraza-waf.yaml` durch, für OpenBao gilt die Regel 1100025. Ein leeres 403 kommt von der WAF, `{"errors":["permission denied"]}` von OpenBao, siehe [403 ohne Inhalt](network.md#403-ohne-inhalt).
 
