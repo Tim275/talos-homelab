@@ -114,6 +114,8 @@ else
   kubectl -n grafana wait pod -l app=grafana --for=delete --timeout=300s
   kubectl -n grafana delete pvc grafana-data --ignore-not-found --wait=true
   restore "$b" '["grafana"]'
+  kubectl -n argocd patch appproject platform --type merge -p '{"spec":{"syncWindows":[]}}'
+  trap - EXIT
 fi
 took Velero
 
@@ -124,13 +126,23 @@ es() {
     | kubectl -n elastic-system exec -i "$P" -c elasticsearch -- curl -sSf -K - \
       --cacert /usr/share/elasticsearch/config/http-certs/ca.crt -H 'Content-Type: application/json' "$@"
 }
-u=https://production-cluster-es-http.elastic-system.svc:9200/_snapshot/ceph-s3-snapshots
+h=https://production-cluster-es-http.elastic-system.svc:9200
+u=$h/_snapshot/ceph-s3-snapshots
 t0ms=$(( t0s * 1000 ))
 snap=$(es "$u/_all?index_names=false" | jq -r --argjson t "$t0ms" '[.snapshots[] | select(.state == "SUCCESS" and .start_time_in_millis < $t)]
   | sort_by(.start_time_in_millis) | last | .snapshot // empty')
 [ -n "$snap" ] || { echo "kein ES-Snapshot vor $T0"; exit 1; }
-echo "Snapshot $snap; ersetzt gleichnamige Datenstroeme samt Indizes"
-dry "ES-Restore $snap" || es -X POST "$u/$snap/_restore?wait_for_completion=true" \
-  -d '{"indices": "logs-*", "include_global_state": false}' | jq -c '.snapshot.shards'
+ds=$(es "$u/$snap" | jq -c '[.snapshots[0].data_streams[] | select(startswith("logs-"))]')
+live=$(es "$h/_data_stream/logs-*" | jq -r --argjson ds "$ds" '[.data_streams[].name | select(IN($ds[]))] | join(",")')
+echo "Snapshot $snap mit $(echo "$ds" | jq length) Datenstroemen; $(echo "$live" | jq -R 'split(",") | map(select(. != "")) | length') vorhandene werden ersetzt, Logs seit dem Neuaufbau bleiben nur in Loki"
+if ! dry "Anlegen sperren, Datenstroeme loeschen, ES-Restore $snap"; then
+  trap 'es -X PUT "$h/_cluster/settings" -d "{\"persistent\":{\"action.auto_create_index\":null}}" >/dev/null' EXIT
+  es -X PUT "$h/_cluster/settings" -d '{"persistent":{"action.auto_create_index":"false"}}' >/dev/null
+  [ -z "$live" ] || es -X DELETE "$h/_data_stream/$live" >/dev/null
+  es -X POST "$u/$snap/_restore?wait_for_completion=true" \
+    -d '{"indices": "logs-*", "include_global_state": false}' | jq -c '.snapshot.shards'
+  es -X PUT "$h/_cluster/settings" -d '{"persistent":{"action.auto_create_index":null}}' >/dev/null
+  trap - EXIT
+fi
 took Elasticsearch
 
