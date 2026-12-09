@@ -33,7 +33,8 @@ s3get() {
     "$(kubectl -n openbao get secret openbao-backup-s3 -o jsonpath='{.data.secretAccessKey}' | base64 -d)" \
     | curl -sSf -K - --aws-sigv4 aws:amz:us-east-1:s3 "$s3$1"
 }
-if kubectl -n openbao get "$B" -o json | jq -e '[.items[] | select(.status.restart.completedAt != null)] | length > 0' >/dev/null; then
+if kubectl -n openbao get openbaocluster openbao -o json | jq -e '.metadata.annotations["timourhomelab.org/restored-from"]' >/dev/null \
+  || kubectl -n openbao get "$B" -o json | jq -e '[.items[] | select(.status.restart.completedAt != null)] | length > 0' >/dev/null; then
   echo "OpenBao ist schon zurueckgespielt"
 else
   key=$(s3get "?list-type=2&prefix=clusters/openbao/openbao/" \
@@ -73,6 +74,9 @@ else
       openbao.org/restore-acknowledge="$(kubectl -n openbao get "$B" "$name" -o jsonpath='{.metadata.uid}')/Resume"
     kubectl -n openbao wait "$B/$name" --timeout=1800s \
       --for=jsonpath='{.status.conditions[?(@.type=="RecoveryReleased")].reason}'=Resumed
+    kubectl -n openbao annotate openbaocluster openbao --overwrite timourhomelab.org/restored-from="$key"
+    kubectl -n openbao delete "$B" "$name" --wait=true --timeout=300s
+    kubectl -n openbao annotate openbaocluster openbao --overwrite openbao.org/trigger-backup="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   fi
 fi
 dry "alle ExternalSecrets neu lesen" || kubectl get "$E" -A --no-headers | while read -r n e _; do
