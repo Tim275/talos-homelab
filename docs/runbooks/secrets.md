@@ -44,7 +44,7 @@ kubectl -n external-secrets logs deploy/external-secrets --since=10m | grep <nam
 ## Neuaufbau
 
 1. Workflow `tofu-root-cd` von Hand starten, Plan lesen, Umgebung `tofu-apply` freigeben.
-2. Am eigenen Rechner mit der kubeconfig des neuen Clusters: Seal-Key aus dem Passwort-Manager nach `OPENBAO_SEAL_KEY`, dann `mise run pve-rook-export`. Der Task holt die Ceph-Zugänge aus Proxmox und legt Seal-Key und Ceph-Secrets im Cluster an.
+2. Am eigenen Rechner mit der kubeconfig des neuen Clusters: Seal-Key aus dem Passwort-Manager nach `OPENBAO_SEAL_KEY`, dann `tofu/stacks/proxmox/scripts/rook-export.sh`. Der Task holt die Ceph-Zugänge aus Proxmox und legt Seal-Key und Ceph-Secrets im Cluster an.
 3. Workflow `cluster-bootstrap` mit `apply` starten und freigeben: CRDs, Argo CD, root. Ohne `apply` ist es ein Trockenlauf. Fehlt der Seal-Key, bricht er ab.
 4. `OpenBaoRestore` anlegen: feste Werte und generierte Passwörter kommen aus dem Snapshot zurück.
 

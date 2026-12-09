@@ -25,9 +25,9 @@ tofu plan
 
 ## Cluster stack
 `proxmox.auto.tfvars` stays out of the repo, a local `tofu plan` fails without it. The stack only builds VMs and Talos; everything inside Kubernetes comes from Argo CD.
-Rook reads its Ceph access from four secrets in the namespace `rook-ceph`. `pve-rook-export` creates the Ceph users on Proxmox and writes those secrets into the cluster:
+Rook reads its Ceph access from four secrets in the namespace `rook-ceph`. `stacks/proxmox/scripts/rook-export.sh` creates the Ceph users on Proxmox and writes those secrets into the cluster:
 ```bash
-mise run pve-rook-export
+stacks/proxmox/scripts/rook-export.sh
 gh workflow run tofu-root-cd.yml
 ```
 Mon endpoints and the RGW endpoint are static and come with Talos at bootstrap (`stacks/cluster/inline-manifests/rook-external.yaml`).
