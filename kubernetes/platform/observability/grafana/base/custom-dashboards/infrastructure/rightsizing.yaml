@@ -1,0 +1,306 @@
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+metadata:
+  name: rightsizing
+  namespace: grafana
+spec:
+  uid: rightsizing
+  instanceSelector:
+    matchLabels:
+      app: grafana
+  allowCrossNamespaceImport: true
+  folder: Kubernetes
+  json: |
+    {
+      "title": "Rightsizing — Requests gegen VPA",
+      "uid": "rightsizing",
+      "tags": [
+        "kubernetes",
+        "vpa"
+      ],
+      "timezone": "browser",
+      "schemaVersion": 39,
+      "refresh": "5m",
+      "time": {
+        "from": "now-6h",
+        "to": "now"
+      },
+      "templating": {
+        "list": []
+      },
+      "panels": [
+        {
+          "id": 1,
+          "type": "stat",
+          "title": "Memory: Summe Requests",
+          "gridPos": {
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 4
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(max by (namespace, workload, container) (label_replace(kube_pod_container_resource_requests{resource=\"memory\"} * on (namespace, pod) group_left (owner_name) kube_pod_owner{owner_kind=\"ReplicaSet\"}, \"workload\", \"$1\", \"owner_name\", \"(.+)-[^-]+$\") or label_replace(kube_pod_container_resource_requests{resource=\"memory\"} * on (namespace, pod) group_left (owner_name) kube_pod_owner{owner_kind=~\"StatefulSet|DaemonSet\"}, \"workload\", \"$1\", \"owner_name\", \"(.+)\")) and on (namespace, workload, container) max by (namespace, workload, container) (label_replace(vpa_recommendation_target{resource=\"memory\"}, \"workload\", \"$1\", \"target_name\", \"(.+)\")))"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes"
+            }
+          }
+        },
+        {
+          "id": 2,
+          "type": "stat",
+          "title": "Memory: Summe VPA-Ziel",
+          "gridPos": {
+            "x": 0,
+            "y": 4,
+            "w": 6,
+            "h": 4
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(max by (namespace, workload, container) (label_replace(vpa_recommendation_target{resource=\"memory\"}, \"workload\", \"$1\", \"target_name\", \"(.+)\")))"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes"
+            }
+          }
+        },
+        {
+          "id": 3,
+          "type": "table",
+          "title": "Memory: Request gegen VPA-Ziel",
+          "gridPos": {
+            "x": 6,
+            "y": 0,
+            "w": 18,
+            "h": 14
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max by (namespace, workload, container) (label_replace(kube_pod_container_resource_requests{resource=\"memory\"} * on (namespace, pod) group_left (owner_name) kube_pod_owner{owner_kind=\"ReplicaSet\"}, \"workload\", \"$1\", \"owner_name\", \"(.+)-[^-]+$\") or label_replace(kube_pod_container_resource_requests{resource=\"memory\"} * on (namespace, pod) group_left (owner_name) kube_pod_owner{owner_kind=~\"StatefulSet|DaemonSet\"}, \"workload\", \"$1\", \"owner_name\", \"(.+)\"))",
+              "format": "table",
+              "instant": true
+            },
+            {
+              "refId": "B",
+              "expr": "max by (namespace, workload, container) (label_replace(vpa_recommendation_target{resource=\"memory\"}, \"workload\", \"$1\", \"target_name\", \"(.+)\"))",
+              "format": "table",
+              "instant": true
+            },
+            {
+              "refId": "C",
+              "expr": "max by (namespace, workload, container) (label_replace(vpa_recommendation_target{resource=\"memory\"}, \"workload\", \"$1\", \"target_name\", \"(.+)\")) / on (namespace, workload, container) max by (namespace, workload, container) (label_replace(kube_pod_container_resource_requests{resource=\"memory\"} * on (namespace, pod) group_left (owner_name) kube_pod_owner{owner_kind=\"ReplicaSet\"}, \"workload\", \"$1\", \"owner_name\", \"(.+)-[^-]+$\") or label_replace(kube_pod_container_resource_requests{resource=\"memory\"} * on (namespace, pod) group_left (owner_name) kube_pod_owner{owner_kind=~\"StatefulSet|DaemonSet\"}, \"workload\", \"$1\", \"owner_name\", \"(.+)\"))",
+              "format": "table",
+              "instant": true
+            }
+          ],
+          "transformations": [
+            {
+              "id": "merge",
+              "options": {}
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true
+                },
+                "renameByName": {
+                  "Value #A": "Request",
+                  "Value #B": "VPA-Ziel",
+                  "Value #C": "Ziel / Request"
+                }
+              }
+            },
+            {
+              "id": "sortBy",
+              "options": {
+                "sort": [
+                  {
+                    "field": "Ziel / Request",
+                    "desc": true
+                  }
+                ]
+              }
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes"
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Ziel / Request"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "percentunit"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": 11,
+          "type": "stat",
+          "title": "CPU (Kerne): Summe Requests",
+          "gridPos": {
+            "x": 0,
+            "y": 14,
+            "w": 6,
+            "h": 4
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(max by (namespace, workload, container) (label_replace(kube_pod_container_resource_requests{resource=\"cpu\"} * on (namespace, pod) group_left (owner_name) kube_pod_owner{owner_kind=\"ReplicaSet\"}, \"workload\", \"$1\", \"owner_name\", \"(.+)-[^-]+$\") or label_replace(kube_pod_container_resource_requests{resource=\"cpu\"} * on (namespace, pod) group_left (owner_name) kube_pod_owner{owner_kind=~\"StatefulSet|DaemonSet\"}, \"workload\", \"$1\", \"owner_name\", \"(.+)\")) and on (namespace, workload, container) max by (namespace, workload, container) (label_replace(vpa_recommendation_target{resource=\"cpu\"}, \"workload\", \"$1\", \"target_name\", \"(.+)\")))"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none"
+            }
+          }
+        },
+        {
+          "id": 12,
+          "type": "stat",
+          "title": "CPU (Kerne): Summe VPA-Ziel",
+          "gridPos": {
+            "x": 0,
+            "y": 18,
+            "w": 6,
+            "h": 4
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(max by (namespace, workload, container) (label_replace(vpa_recommendation_target{resource=\"cpu\"}, \"workload\", \"$1\", \"target_name\", \"(.+)\")))"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none"
+            }
+          }
+        },
+        {
+          "id": 13,
+          "type": "table",
+          "title": "CPU (Kerne): Request gegen VPA-Ziel",
+          "gridPos": {
+            "x": 6,
+            "y": 14,
+            "w": 18,
+            "h": 14
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max by (namespace, workload, container) (label_replace(kube_pod_container_resource_requests{resource=\"cpu\"} * on (namespace, pod) group_left (owner_name) kube_pod_owner{owner_kind=\"ReplicaSet\"}, \"workload\", \"$1\", \"owner_name\", \"(.+)-[^-]+$\") or label_replace(kube_pod_container_resource_requests{resource=\"cpu\"} * on (namespace, pod) group_left (owner_name) kube_pod_owner{owner_kind=~\"StatefulSet|DaemonSet\"}, \"workload\", \"$1\", \"owner_name\", \"(.+)\"))",
+              "format": "table",
+              "instant": true
+            },
+            {
+              "refId": "B",
+              "expr": "max by (namespace, workload, container) (label_replace(vpa_recommendation_target{resource=\"cpu\"}, \"workload\", \"$1\", \"target_name\", \"(.+)\"))",
+              "format": "table",
+              "instant": true
+            },
+            {
+              "refId": "C",
+              "expr": "max by (namespace, workload, container) (label_replace(vpa_recommendation_target{resource=\"cpu\"}, \"workload\", \"$1\", \"target_name\", \"(.+)\")) / on (namespace, workload, container) max by (namespace, workload, container) (label_replace(kube_pod_container_resource_requests{resource=\"cpu\"} * on (namespace, pod) group_left (owner_name) kube_pod_owner{owner_kind=\"ReplicaSet\"}, \"workload\", \"$1\", \"owner_name\", \"(.+)-[^-]+$\") or label_replace(kube_pod_container_resource_requests{resource=\"cpu\"} * on (namespace, pod) group_left (owner_name) kube_pod_owner{owner_kind=~\"StatefulSet|DaemonSet\"}, \"workload\", \"$1\", \"owner_name\", \"(.+)\"))",
+              "format": "table",
+              "instant": true
+            }
+          ],
+          "transformations": [
+            {
+              "id": "merge",
+              "options": {}
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true
+                },
+                "renameByName": {
+                  "Value #A": "Request",
+                  "Value #B": "VPA-Ziel",
+                  "Value #C": "Ziel / Request"
+                }
+              }
+            },
+            {
+              "id": "sortBy",
+              "options": {
+                "sort": [
+                  {
+                    "field": "Ziel / Request",
+                    "desc": true
+                  }
+                ]
+              }
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none"
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Ziel / Request"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "percentunit"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+#

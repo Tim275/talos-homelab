@@ -1,0 +1,33 @@
+apiVersion: policies.kyverno.io/v1
+kind: GeneratingPolicy
+metadata:
+  name: generate-vpa
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  evaluation:
+    generateExisting:
+      enabled: true
+    synchronize:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ['apps']
+        apiVersions: ['v1']
+        operations: ['CREATE', 'UPDATE']
+        resources: ['deployments', 'statefulsets', 'daemonsets']
+  variables:
+    - name: vpa
+      expression: >-
+        [{
+          "apiVersion": dyn("autoscaling.k8s.io/v1"),
+          "kind": dyn("VerticalPodAutoscaler"),
+          "metadata": dyn({"name": string(object.metadata.name), "namespace": string(object.metadata.namespace)}),
+          "spec": dyn({
+            "targetRef": {"apiVersion": "apps/v1", "kind": string(object.kind), "name": string(object.metadata.name)},
+            "updatePolicy": {"updateMode": "Off"}
+          })
+        }]
+  generate:
+    - expression: generator.Apply(object.metadata.namespace, variables.vpa)
+#
