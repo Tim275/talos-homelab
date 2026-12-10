@@ -16,6 +16,10 @@ Checks:
 - a row deploys the overlay of its own environment
 - every Application of prod also runs in staging and the other way round, exceptions are named in PROD_ONLY and STAGING_ONLY
 - a SecurityPolicy and the secret it references live in the same component
+- a kustomization carries no inline patch, every patch is its own file
+- no source file sets Argo CD tracking labels or annotations, Argo CD writes them
+- production follows a release tag, only the ApplicationSets in MAIN_IN_PROD follow main
+- only the AppProjects in ARGOCD_NAMESPACE_PROJECTS may deploy into the argocd namespace
 """
 import re
 import sys
@@ -39,6 +43,9 @@ PROD_ONLY = {
 STAGING_ONLY = {"local-path": "block storage instead of rook-ceph"}
 SKIP_DIRS = {"charts", "rendered"}
 HOMELAB = "https://github.com/Tim275/talos-homelab"
+MAIN_IN_PROD = {"tenants"}
+ARGOCD_NAMESPACE_PROJECTS = {"argocd", "default"}
+TRACKING = re.compile(r"^\s*argocd\.argoproj\.io/(?:tracking-id|instance):", re.M)
 DEPRECATED = ("commonLabels", "patchesStrategicMerge", "patchesJson6902", "vars")
 ENV_SPECIFIC = {
     "hostname": re.compile(r"timourhomelab\.org|@outlook\.|@hotmail\.|@gmail\."),
@@ -267,6 +274,8 @@ def main(path: str) -> int:
             for key in DEPRECATED:
                 if key in d:
                     err(k.relative_to(repo), f"{key} is deprecated, run kustomize edit fix")
+            if any(isinstance(p, dict) and "patch" in p for p in d.get("patches") or []):
+                err(k.relative_to(repo), "inline patch, set the chart value or CR field, else move the patch into its own file")
             if k.parent.name == "base" and d.get("helmCharts"):
                 err(k.relative_to(repo), "helmCharts belong in overlays/prod, base is chart-free")
             if {"base", "components"} & set(rel.parts[:-1]) and "overlays" not in rel.parts:
@@ -353,6 +362,31 @@ def main(path: str) -> int:
                 names.add(users["name"])
             for name in names - owned - granted:
                 err(f.relative_to(repo), f"SecurityPolicy {doc['metadata']['name']} references secret {name}, which {comp.relative_to(repo)} does not own")
+
+    for f in sorted(root.rglob("*.y*ml")):
+        if not skip(f.relative_to(root)) and TRACKING.search(f.read_text()):
+            err(f.relative_to(repo), "Argo CD tracking label or annotation in source, Argo CD sets it")
+
+    argocd = root / "argocd"
+    boot = {d["metadata"]["name"] for f in (argocd / "bootstrap" / "base").glob("*.yaml") for d in load(f) if d.get("kind") == "Application"}
+    tagged = {d["metadata"]["name"] for d in load(argocd / "bootstrap" / "prod" / "sources.yaml")
+              if str(((d.get("spec") or {}).get("source") or {}).get("targetRevision", "")).startswith(">=")}
+    for name in sorted(boot - tagged):
+        err(argocd.relative_to(repo) / "bootstrap" / "prod" / "sources.yaml", f"bootstrap app {name} follows main in prod, set targetRevision to the release tag")
+    for f in sorted((argocd / "applicationsets" / "prod").glob("*.yaml")):
+        if f.name == "kustomization.yaml" or f.stem in MAIN_IN_PROD:
+            continue
+        revs = [(((d.get("spec") or {}).get("template") or {}).get("spec") or {}).get("source", {}).get("targetRevision") for d in load(f)]
+        if not any(str(r).startswith(">=") for r in revs):
+            err(f.relative_to(repo), "follows main in prod, set template.spec.source.targetRevision to the release tag")
+
+    for f in sorted((argocd / "projects").glob("*.yaml")):
+        for d in load(f):
+            if d.get("kind") != "AppProject" or d["metadata"]["name"] in ARGOCD_NAMESPACE_PROJECTS:
+                continue
+            for dest in (d.get("spec") or {}).get("destinations") or []:
+                if dest.get("namespace") in ("argocd", "*"):
+                    err(f.relative_to(repo), f"AppProject {d['metadata']['name']} may deploy into argocd, which is admin-level")
 
     job = repo / "tofu" / "modules" / "talos" / "inline-manifests" / "cilium-bootstrap.yaml"
     chart = root / "infrastructure" / "network" / "cilium" / "overlays" / "prod" / "kustomization.yaml"
