@@ -30,7 +30,7 @@ Rook reads its Ceph access from four secrets in the namespace `rook-ceph`. `stac
 stacks/proxmox/scripts/rook-export.sh
 gh workflow run tofu-root-cd.yml
 ```
-Mon endpoints and the RGW endpoint are static and come with Talos at bootstrap (`stacks/cluster/inline-manifests/rook-external.yaml`).
+Mon endpoints are static and come with Talos at bootstrap (`stacks/cluster/inline-manifests/rook-external.yaml`).
 
 ## Talos upgrade
 Renovate raises `version` in `stacks/cluster/talos_image.auto.tfvars`. After the merge, `talos-upgrade` (started by hand, approval in `tofu-apply`) upgrades node by node, workers first, with the installer image of our schematic. Talos cordons and drains each node itself. `apply=false` only shows what would change.
