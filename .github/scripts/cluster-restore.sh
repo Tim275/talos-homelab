@@ -178,3 +178,12 @@ if ! dry "Anlegen sperren, Datenstroeme loeschen, ES-Restore $snap"; then
 fi
 took Elasticsearch
 
+
+echo "== Harbor"
+if kubectl -n harbor get secret harbor-robot-drova-pull >/dev/null 2>&1; then echo "Robot-Secret vorhanden"; else
+  j=harbor-robot-rotation-$(date +%s)
+  kubectl -n harbor wait deploy/harbor-core --for=condition=Available --timeout=900s
+  kubectl -n harbor create job "$j" --from=cronjob/harbor-robot-rotation ${d:+"$d"}
+  dry "warten auf $j" || kubectl -n harbor wait "job/$j" --for=condition=complete --timeout=600s
+fi
+took Harbor
