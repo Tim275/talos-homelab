@@ -92,7 +92,7 @@ cat >/etc/systemd/system/backup-copy.timer <<'UNIT'
 Description=Nightly copy of the backup buckets
 
 [Timer]
-OnCalendar=*-*-* 04:30:00
+OnCalendar=*-*-* 04:15:00 UTC
 Persistent=true
 
 [Install]
