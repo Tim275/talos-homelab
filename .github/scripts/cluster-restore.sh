@@ -187,3 +187,8 @@ if kubectl -n harbor get secret harbor-robot-drova-pull >/dev/null 2>&1; then ec
   dry "warten auf $j" || kubectl -n harbor wait "job/$j" --for=condition=complete --timeout=600s
 fi
 took Harbor
+
+rto=${RTO_MIN:-240}
+m=$(( ($(date +%s) - t0s) / 60 ))
+if [ "$m" -le "$rto" ]; then echo "RTO: Daten $m min nach dem Neuaufbau zurueck, Ziel $rto min"
+else echo "::warning::RTO ueberschritten: Daten erst $m min nach dem Neuaufbau zurueck, Ziel $rto min"; fi | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
