@@ -128,7 +128,7 @@ ls /dev/disk/by-label/backup-hdd
 ```
 
 - Platte nicht da → Kabel, Strom, `lsblk`. Der Job endet ohne Platte ohne Fehler und schreibt keine Metrik.
-- Einrichtung und Skript: `tofu/stacks/proxmox/install/backup-copy.sh`. Kopiert wird um 04:30, gelöscht wird nie.
+- Einrichtung und Skript: `tofu/stacks/proxmox/install/backup-copy.sh`. Kopiert wird um 04:15 UTC, nach den Nachtläufen; gelöscht wird nie.
 - Auf der Platte liegt je Bucket ein Ordner unter `rgw/`, lesbar mit jedem Linux.
 
 Wiederherstellen, wenn Ceph weg war und neu steht (RGW läuft, Buckets und Benutzer sind wieder angelegt):
