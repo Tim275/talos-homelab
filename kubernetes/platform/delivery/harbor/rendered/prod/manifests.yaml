@@ -40,6 +40,7 @@ rules:
   verbs:
   - get
   - patch
+  - create
 - apiGroups:
   - external-secrets.io
   resourceNames:
@@ -1855,7 +1856,7 @@ spec:
               # the expiry counts from creation, so it has to move with every rotation
               jq -c --argjson v "$VALID_DAYS" '.duration = (((now - (.creation_time | sub("\\.[0-9]+"; "") | fromdate)) / 86400 | floor) + $v)' <<<"$robot" | api -X PUT "$HARBOR_URL/api/v2.0/robots/$id" -d @- >/dev/null
               jq -nc --arg s "$new" '{secret: $s}' | api -X PATCH "$HARBOR_URL/api/v2.0/robots/$id" -d @- >/dev/null
-              kubectl -n harbor patch secret "$SECRET_NAME" --type merge -p "$(jq -nc --arg s "$new" '{stringData: {password: $s}}')" >/dev/null
+              jq -nc --arg n "$SECRET_NAME" --arg u "$ROBOT" --arg s "$new" '{apiVersion: "v1", kind: "Secret", metadata: {name: $n, namespace: "harbor"}, data: {username: ($u | @base64), password: ($s | @base64)}}' | kubectl apply --server-side --force-conflicts --field-manager=harbor-robot-rotation -f - >/dev/null
               kubectl -n harbor annotate pushsecret "$SECRET_NAME" force-sync="$(date +%s)" --overwrite >/dev/null
               echo "rotated $ROBOT, valid for $VALID_DAYS days"
             command:
