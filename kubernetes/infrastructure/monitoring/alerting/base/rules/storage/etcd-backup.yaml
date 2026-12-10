@@ -1,0 +1,25 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: storage-etcd-backup
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: etcd-backup
+      interval: 60s
+      rules:
+        - alert: EtcdBackupStale
+          expr: |
+            time() - kube_cronjob_status_last_successful_time{namespace="etcd-backup",cronjob="talos-backup"} > 90000
+            or (kube_cronjob_info{namespace="etcd-backup",cronjob="talos-backup"} unless on (namespace, cronjob) kube_cronjob_status_last_successful_time)
+          for: 1h
+          labels:
+            severity: warning
+            component: backup
+          annotations:
+            runbook_url: "https://github.com/Tim275/talos-homelab/blob/main/docs/runbooks/storage.md#etcdbackupstale"
+            summary: "Kein erfolgreicher etcd-Snapshot seit 25 h oder noch keiner in diesem Cluster"
+            description: "Ohne frischen Snapshot geht ein Verlust von ctrl-0 nur über Git und Neuaufbau zurück."
+            action: "kubectl -n etcd-backup create job --from=cronjob/talos-backup etcd-backup-manual"
+#

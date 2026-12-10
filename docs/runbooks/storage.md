@@ -104,6 +104,18 @@ kubectl -n velero logs -l name=velero --tail 100 | grep -i error
 
 Wie [VeleroNoRecentBackup](#veleronorecentbackup), für die Wochen-Schedules (`tier2-*`, `*-weekly`) mit 8 Tagen Grenze.
 
+## EtcdBackupStale
+
+Der CronJob `talos-backup` war seit 25 h nicht erfolgreich, oder in diesem Cluster noch nie (nach einem Neuaufbau läuft er erst um 02:30 UTC).
+
+```bash
+kubectl -n etcd-backup get cronjob,jobs
+kubectl -n etcd-backup logs job/<letzter-job>
+kubectl -n etcd-backup create job --from=cronjob/talos-backup etcd-backup-manual
+```
+
+- Danach prüfen, dass im Bucket `etcd-backup` eine neue Datei liegt; ein grüner Job allein belegt das nicht.
+
 ## BackupCopyStale
 
 Die nächtliche Kopie der Backup-Buckets auf die externe Platte an aoostar ist älter als 36 h. Ceph hält dann die einzige aktuelle Kopie.
