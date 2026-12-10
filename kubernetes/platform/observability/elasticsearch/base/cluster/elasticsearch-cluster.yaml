@@ -20,6 +20,7 @@ spec:
   # - downstream consumers (jaeger, vector, loki) reconnect automatically
   nodeSets:
     - name: master-data
+      count: 1
       config:
         node.roles: ["master", "data", "ingest"]
         action.auto_create_index: "true"
@@ -75,6 +76,13 @@ spec:
               env:
                 - name: ES_JAVA_OPTS
                   value: "-Xms1g -Xmx1g"
+              resources:
+                requests:
+                  memory: 2Gi
+                  cpu: 500m
+                limits:
+                  memory: 3Gi
+                  cpu: "2"
           affinity:
             nodeAffinity:
               requiredDuringSchedulingIgnoredDuringExecution:
@@ -84,6 +92,9 @@ spec:
                         operator: In
                         values:
                           - stateful
+                      - key: kubernetes.io/hostname
+                        operator: NotIn
+                        values: [worker-1, worker-2]
             podAntiAffinity:
               requiredDuringSchedulingIgnoredDuringExecution:
                 - labelSelector:
@@ -96,6 +107,10 @@ spec:
           spec:
             accessModes:
               - ReadWriteOnce
+            resources:
+              requests:
+                storage: 100Gi
+            storageClassName: rook-ceph-block-enterprise-retain
   http:
     service:
       spec:
