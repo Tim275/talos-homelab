@@ -70,15 +70,34 @@ else
         bao status -format=json | grep -q "sealed.: false"
         bao status -format=json | grep cluster_id | grep -qv "'"$old"'"
         [ "$(bao operator raft list-peers -format=json | grep -c "voter.: true")" = "'"$voters"'" ]'
+    # Resume prueft ueber openbao-0, Standbys sehen den Restore erst nach dem Neustart
+    i=0
+    until [ "$(active)" = openbao-0 ]; do
+      i=$((i + 1))
+      [ "$i" -le 5 ] || { echo "openbao-0 wird nicht aktiv"; exit 1; }
+      kubectl -n openbao create token openbao-admin --audience openbao --duration 10m \
+        | kubectl -n openbao exec -i "$(active)" -c openbao -- sh -c '
+          read -r JWT || [ -n "$JWT" ]
+          set -e
+          export BAO_CACERT=/etc/bao/tls/ca.crt
+          BAO_TOKEN=$(bao write -field=token auth/jwt-operator/login role=admin jwt="$JWT")
+          export BAO_TOKEN
+          trap "bao token revoke -self" EXIT
+          bao operator step-down'
+      sleep 20
+    done
     kubectl -n openbao annotate "$B" "$name" --overwrite \
       openbao.org/restore-acknowledge="$(kubectl -n openbao get "$B" "$name" -o jsonpath='{.metadata.uid}')/Resume"
     kubectl -n openbao wait "$B/$name" --timeout=1800s \
       --for=jsonpath='{.status.conditions[?(@.type=="RecoveryReleased")].reason}'=Resumed
-    kubectl -n openbao annotate openbaocluster openbao --overwrite timourhomelab.org/restored-from="$key"
-    kubectl -n openbao delete "$B" "$name" --wait=true --timeout=300s
-    kubectl -n openbao annotate openbaocluster openbao --overwrite openbao.org/trigger-backup="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   fi
 fi
+for r in $(kubectl -n openbao get "$B" -o json | jq -r '.items[] | select(.status.restart.completedAt != null) | .metadata.name + "=" + .spec.source.key'); do
+  dry "${r%%=*} abschliessen, Backup anstossen" && continue
+  kubectl -n openbao annotate openbaocluster openbao --overwrite timourhomelab.org/restored-from="${r#*=}"
+  kubectl -n openbao delete "$B" "${r%%=*}" --wait=true --timeout=300s
+  kubectl -n openbao annotate openbaocluster openbao --overwrite openbao.org/trigger-backup="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+done
 dry "alle ExternalSecrets neu lesen" || kubectl get "$E" -A --no-headers | while read -r n e _; do
   kubectl -n "$n" annotate "$E" "$e" force-sync="$(date +%s)" --overwrite >/dev/null
 done
@@ -136,6 +155,12 @@ es() {
 h=https://production-cluster-es-http.elastic-system.svc:9200
 u=$h/_snapshot/ceph-s3-snapshots
 cutms=$(( cuts * 1000 ))
+i=0
+until dry "Snapshot-Repo pruefen" || es "$u" >/dev/null; do
+  i=$((i + 1))
+  [ "$i" -le 90 ] || { echo "Snapshot-Repo ceph-s3-snapshots fehlt nach 15 min"; exit 1; }
+  sleep 10
+done
 snap=$(es "$u/_all?index_names=false" | jq -r --argjson t "$cutms" '[.snapshots[] | select(.state == "SUCCESS" and .start_time_in_millis < $t)]
   | sort_by(.start_time_in_millis) | last | .snapshot // empty')
 [ -n "$snap" ] || { echo "kein ES-Snapshot vor $cut"; exit 1; }
