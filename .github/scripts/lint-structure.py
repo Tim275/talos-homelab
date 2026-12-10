@@ -18,7 +18,7 @@ Checks:
 - a SecurityPolicy and the secret it references live in the same component
 - a kustomization carries no inline patch, every patch is its own file
 - no source file sets Argo CD tracking labels or annotations, Argo CD writes them
-- production follows a release tag, only the ApplicationSets in MAIN_IN_PROD follow main
+- production follows release tags and staging release candidates (vX.Y.Z-rc.N), only the ApplicationSets in FOLLOW_MAIN follow main
 - only the AppProjects in ARGOCD_NAMESPACE_PROJECTS may deploy into the argocd namespace
 """
 import re
@@ -43,7 +43,8 @@ PROD_ONLY = {
 STAGING_ONLY = {"local-path": "block storage instead of rook-ceph"}
 SKIP_DIRS = {"charts", "rendered"}
 HOMELAB = "https://github.com/Tim275/talos-homelab"
-MAIN_IN_PROD = {"tenants"}
+FOLLOW_MAIN = {"tenants"}
+RELEASE = {"prod": re.compile(r"^>=\d+\.\d+\.\d+$"), "staging": re.compile(r"^>=\d+\.\d+\.\d+-0$")}
 ARGOCD_NAMESPACE_PROJECTS = {"argocd", "default"}
 TRACKING = re.compile(r"^\s*argocd\.argoproj\.io/(?:tracking-id|instance):", re.M)
 DEPRECATED = ("commonLabels", "patchesStrategicMerge", "patchesJson6902", "vars")
@@ -369,16 +370,22 @@ def main(path: str) -> int:
 
     argocd = root / "argocd"
     boot = {d["metadata"]["name"] for f in (argocd / "bootstrap" / "base").glob("*.yaml") for d in load(f) if d.get("kind") == "Application"}
-    tagged = {d["metadata"]["name"] for d in load(argocd / "bootstrap" / "prod" / "sources.yaml")
-              if str(((d.get("spec") or {}).get("source") or {}).get("targetRevision", "")).startswith(">=")}
-    for name in sorted(boot - tagged):
-        err(argocd.relative_to(repo) / "bootstrap" / "prod" / "sources.yaml", f"bootstrap app {name} follows main in prod, set targetRevision to the release tag")
-    for f in sorted((argocd / "applicationsets" / "prod").glob("*.yaml")):
-        if f.name == "kustomization.yaml" or f.stem in MAIN_IN_PROD:
-            continue
-        revs = [(((d.get("spec") or {}).get("template") or {}).get("spec") or {}).get("source", {}).get("targetRevision") for d in load(f)]
-        if not any(str(r).startswith(">=") for r in revs):
-            err(f.relative_to(repo), "follows main in prod, set template.spec.source.targetRevision to the release tag")
+    def rev(d, *keys):
+        for k in keys:
+            d = (d or {}).get(k) or {}
+        return str(d.get("targetRevision", ""))
+
+    for env, pattern in RELEASE.items():
+        want = "the release tag" if env == "prod" else "release candidates"
+        sources = argocd / "bootstrap" / env / "sources.yaml"
+        tagged = {d["metadata"]["name"] for d in load(sources) if pattern.match(rev(d, "spec", "source"))}
+        for name in sorted(boot - tagged):
+            err(sources.relative_to(repo), f"bootstrap app {name} in {env} must follow {want} ({pattern.pattern})")
+        for f in sorted((argocd / "applicationsets" / env).glob("*.yaml")):
+            if f.name == "kustomization.yaml" or f.stem in FOLLOW_MAIN:
+                continue
+            if not any(pattern.match(rev(d, "spec", "template", "spec", "source")) for d in load(f)):
+                err(f.relative_to(repo), f"{env} must follow {want}, set template.spec.source.targetRevision ({pattern.pattern})")
 
     for f in sorted((argocd / "projects").glob("*.yaml")):
         for d in load(f):
