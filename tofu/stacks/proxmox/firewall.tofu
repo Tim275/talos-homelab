@@ -64,7 +64,7 @@ resource "proxmox_virtual_environment_firewall_rules" "cluster" {
     type    = "in"
     action  = "ACCEPT"
     proto   = "tcp"
-    dport   = "7443,7480,9283"
+    dport   = "7443,9283"
     source  = proxmox_virtual_environment_firewall_alias.lan.name
     comment = "RGW, Ceph-mgr Prometheus"
   }
