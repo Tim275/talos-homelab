@@ -7,6 +7,7 @@ h=$(hostname)
 ceph osd pool ls | grep -Fxq default.rgw.buckets.data || { echo "RGW-Pools fehlen, erst tofu apply im Proxmox-Stack" >&2; exit 1; }
 d=/var/lib/ceph/radosgw/ceph-rgw.$h
 command -v radosgw >/dev/null || { apt-get update -qq; apt-get install -y -qq radosgw; }
+command -v nginx >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx; }
 [ -f $d/keyring ] || { install -d -o ceph -g ceph $d; ceph auth get-or-create client.rgw.$h mon 'allow rw' mgr 'allow rw' osd 'allow rwx' -o $d/keyring; chown ceph:ceph $d/keyring; }
 grep -q "^\\[client.rgw.$h\\]" /etc/pve/ceph.conf || printf '\n[client.rgw.%s]\n\tkeyring = %s/keyring\n' "$h" "$d" >>/etc/pve/ceph.conf
 c=$(grep -v '^[[:space:]]*rgw_frontends' /etc/pve/ceph.conf || true)
