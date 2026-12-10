@@ -26,7 +26,7 @@ fi
 
 echo "== OpenBao"
 kubectl -n openbao wait "$E/openbao-backup-s3" --for=condition=Ready --timeout=900s
-s3=http://192.168.0.59:7480/openbao-backups
+s3=https://aoostar.timourhomelab.org:7443/openbao-backups
 s3get() {
   printf 'user = "%s:%s"\n' \
     "$(kubectl -n openbao get secret openbao-backup-s3 -o jsonpath='{.data.accessKeyId}' | base64 -d)" \
@@ -52,7 +52,7 @@ else
   jq -n --arg n "$name" --arg k "$key" --arg dg "sha256:$dig" '{apiVersion: "kubebao.org/v1alpha1", kind: "OpenBaoRestore",
     metadata: {name: $n, namespace: "openbao"},
     spec: {cluster: "openbao", force: true, source: {key: $k, expectedDigest: $dg, target: {provider: "s3",
-      endpoint: "http://ceph-rgw.rook-ceph.svc:80", bucket: "openbao-backups", region: "us-east-1",
+      endpoint: "https://aoostar.timourhomelab.org:7443", bucket: "openbao-backups", region: "us-east-1",
       s3: {usePathStyle: true}, credentialsSecretRef: {name: "openbao-backup-s3"}}}}}' | kubectl create ${d:+"$d"} -f -
   if ! dry "Rolle openbao-operator auf den neuen Cluster, Resume bestaetigen"; then
     kubectl -n openbao wait "$B/$name" --timeout=1800s \
