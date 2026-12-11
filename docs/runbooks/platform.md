@@ -162,5 +162,5 @@ kubectl -n monitoring logs loki-0 --since=30m | grep -iE "rate limit|stream limi
 In Grafana (Loki) die lauteste Quelle: `topk(5, sum by (namespace, pod) (bytes_rate({namespace=~".+"}[5m])))`
 
 - Log-Spam an der Quelle beheben (Log-Level, Schleife), nicht das Limit hochsetzen
-- Limits: `ingestion_rate_mb` und `per_stream_rate_limit` in `kubernetes/platform/observability/loki/base/values.yaml`
+- Limits: `ingestion_rate_mb` und `per_stream_rate_limit` in `kubernetes/infrastructure/monitoring/loki/base/values.yaml`
 <!-- # -->
