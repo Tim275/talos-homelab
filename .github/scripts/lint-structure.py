@@ -18,10 +18,12 @@ Checks:
 - a SecurityPolicy and the secret it references live in the same component
 - a kustomization carries no inline patch, every patch is its own file
 - no source file sets Argo CD tracking labels or annotations, Argo CD writes them
-- production follows release tags and staging release candidates (vX.Y.Z-rc.N), only the ApplicationSets in FOLLOW_MAIN follow main
+- production is pinned to one release tag and staging to one release candidate (vX.Y.Z-rc.N); the bootstrap apps in PINS_ON_MAIN and the ApplicationSets in FOLLOW_MAIN follow main
+- production is never ahead of staging, and a pull request that moves production up needs staging there before it, and the tag must exist
 - only the AppProjects in ARGOCD_NAMESPACE_PROJECTS may deploy into the argocd namespace
 """
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -44,7 +46,8 @@ STAGING_ONLY = {"local-path": "block storage instead of rook-ceph"}
 SKIP_DIRS = {"charts", "rendered"}
 HOMELAB = "https://github.com/Tim275/talos-homelab"
 FOLLOW_MAIN = {"tenants"}
-RELEASE = {"prod": re.compile(r"^>=\d+\.\d+\.\d+$"), "staging": re.compile(r"^>=\d+\.\d+\.\d+-0$")}
+PINS_ON_MAIN = {"root", "applicationsets"}
+RELEASE = {"prod": re.compile(r"^v\d+\.\d+\.\d+$"), "staging": re.compile(r"^v\d+\.\d+\.\d+-rc\.\d+$")}
 ARGOCD_NAMESPACE_PROJECTS = {"argocd", "default"}
 TRACKING = re.compile(r"^\s*argocd\.argoproj\.io/(?:tracking-id|instance):", re.M)
 DEPRECATED = ("commonLabels", "patchesStrategicMerge", "patchesJson6902", "vars")
@@ -375,17 +378,49 @@ def main(path: str) -> int:
             d = (d or {}).get(k) or {}
         return str(d.get("targetRevision", ""))
 
+    env_pin = {}
     for env, pattern in RELEASE.items():
-        want = "the release tag" if env == "prod" else "release candidates"
+        want = "a release tag" if env == "prod" else "a release candidate"
         sources = argocd / "bootstrap" / env / "sources.yaml"
-        tagged = {d["metadata"]["name"] for d in load(sources) if pattern.match(rev(d, "spec", "source"))}
-        for name in sorted(boot - tagged):
-            err(sources.relative_to(repo), f"bootstrap app {name} in {env} must follow {want} ({pattern.pattern})")
+        revs = {d["metadata"]["name"]: rev(d, "spec", "source") for d in load(sources)}
+        pins = set()
+        for name in sorted(boot):
+            r = revs.get(name, "")
+            if name in PINS_ON_MAIN:
+                if r:
+                    err(sources.relative_to(repo), f"bootstrap app {name} in {env} holds the pins and must follow main, drop its targetRevision")
+            elif pattern.match(r):
+                pins.add(r)
+            else:
+                err(sources.relative_to(repo), f"bootstrap app {name} in {env} must be pinned to {want} ({pattern.pattern})")
         for f in sorted((argocd / "applicationsets" / env).glob("*.yaml")):
             if f.name == "kustomization.yaml" or f.stem in FOLLOW_MAIN:
                 continue
-            if not any(pattern.match(rev(d, "spec", "template", "spec", "source")) for d in load(f)):
-                err(f.relative_to(repo), f"{env} must follow {want}, set template.spec.source.targetRevision ({pattern.pattern})")
+            found = {r for d in load(f) if pattern.match(r := rev(d, "spec", "template", "spec", "source"))}
+            if not found:
+                err(f.relative_to(repo), f"{env} must be pinned to {want}, set template.spec.source.targetRevision ({pattern.pattern})")
+            pins |= found
+        if len(pins) > 1:
+            err((argocd / "applicationsets" / env).relative_to(repo), f"{env} is pinned to {', '.join(sorted(pins))}, promote every pin at once")
+        env_pin[env] = min(pins, default="")
+
+    def pin_at(ref, env):
+        out = subprocess.run(["git", "-C", str(repo), "show", f"{ref}:{(argocd / 'bootstrap' / env / 'sources.yaml').relative_to(repo)}"], capture_output=True, text=True)
+        m = re.search(r"targetRevision:\s*'?(v\d+\.\d+\.\d+(?:-rc\.\d+)?)", out.stdout)
+        return m.group(1) if m else ""
+
+    def ver(tag):
+        return tuple(int(x) for x in re.match(r"v(\d+)\.(\d+)\.(\d+)", tag).groups())
+
+    prod, staging, prod_sources = env_pin.get("prod"), env_pin.get("staging"), (argocd / "bootstrap" / "prod" / "sources.yaml").relative_to(repo)
+    if prod and staging and ver(prod) > ver(staging):
+        err(prod_sources, f"prod {prod} is ahead of staging {staging}, pin staging first")
+    before = pin_at("HEAD^1", "staging")
+    if prod and prod != pin_at("HEAD^1", "prod"):
+        if before and ver(prod) > ver(before):
+            err(prod_sources, f"prod moves to {prod}, but staging was on {before} before this change, promote to staging in an earlier pull request")
+        if subprocess.run(["git", "-C", str(repo), "ls-remote", "--exit-code", "--tags", "origin", f"refs/tags/{prod}"], capture_output=True).returncode:
+            err(prod_sources, f"tag {prod} does not exist, tag the release before pinning prod to it")
 
     for f in sorted((argocd / "projects").glob("*.yaml")):
         for d in load(f):
