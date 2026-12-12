@@ -19,7 +19,7 @@ Checks:
 - a kustomization carries no inline patch, every patch is its own file
 - no source file sets Argo CD tracking labels or annotations, Argo CD writes them
 - production is pinned to one release tag and staging to one release candidate (vX.Y.Z-rc.N); the bootstrap apps in PINS_ON_MAIN and the ApplicationSets in FOLLOW_MAIN follow main
-- production is never ahead of staging, and a pull request that moves production up needs staging there before it, and the tag must exist
+- production is never ahead of staging; a pull request that moves production up must pin the candidate staging ran before it, on the same commit, and the tag must exist
 - only the AppProjects in ARGOCD_NAMESPACE_PROJECTS may deploy into the argocd namespace
 """
 import re
@@ -415,12 +415,21 @@ def main(path: str) -> int:
     prod, staging, prod_sources = env_pin.get("prod"), env_pin.get("staging"), (argocd / "bootstrap" / "prod" / "sources.yaml").relative_to(repo)
     if prod and staging and ver(prod) > ver(staging):
         err(prod_sources, f"prod {prod} is ahead of staging {staging}, pin staging first")
-    before = pin_at("HEAD^1", "staging")
-    if prod and prod != pin_at("HEAD^1", "prod"):
-        if before and ver(prod) > ver(before):
-            err(prod_sources, f"prod moves to {prod}, but staging was on {before} before this change, promote to staging in an earlier pull request")
-        if subprocess.run(["git", "-C", str(repo), "ls-remote", "--exit-code", "--tags", "origin", f"refs/tags/{prod}"], capture_output=True).returncode:
+    def tag_commit(tag):
+        out = subprocess.run(["git", "-C", str(repo), "ls-remote", "--tags", "origin", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"], capture_output=True, text=True).stdout.split()
+        refs = dict(zip(out[1::2], out[0::2]))
+        return refs.get(f"refs/tags/{tag}^{{}}") or refs.get(f"refs/tags/{tag}")
+
+    before, prod_before = pin_at("HEAD^1", "staging"), pin_at("HEAD^1", "prod")
+    if prod and prod != prod_before:
+        commit = tag_commit(prod)
+        if not commit:
             err(prod_sources, f"tag {prod} does not exist, tag the release before pinning prod to it")
+        elif not prod_before or ver(prod) > ver(prod_before):
+            if not before or ver(prod) != ver(before):
+                err(prod_sources, f"prod moves up to {prod}, but staging ran {before or 'nothing'} before this change, prod may only take the candidate staging ran, promote to staging in an earlier pull request")
+            elif commit != tag_commit(before):
+                err(prod_sources, f"{prod} and {before} point to different commits, tag the commit staging ran")
 
     for f in sorted((argocd / "projects").glob("*.yaml")):
         for d in load(f):
