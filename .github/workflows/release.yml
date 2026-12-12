@@ -1,0 +1,51 @@
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: staging tags main as the next candidate, prod tags the candidate staging runs
+        type: choice
+        options: [staging, prod]
+      bump:
+        description: only for staging
+        type: choice
+        options: [patch, minor, major]
+        default: minor
+      apply:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        if: inputs.apply
+        id: app
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token || github.token }}
+          persist-credentials: ${{ inputs.apply }}
+      - run: .github/scripts/release.sh ${{ inputs.apply && 'apply' || '' }}
+        env:
+          STAGE: ${{ inputs.stage }}
+          BUMP: ${{ inputs.bump }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GIT_NAME: ${{ github.actor }}
+          GIT_EMAIL: ${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com
