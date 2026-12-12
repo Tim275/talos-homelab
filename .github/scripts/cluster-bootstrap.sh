@@ -6,9 +6,8 @@ d=--dry-run=server
 "$(dirname "$0")/bootstrap-secrets.sh" "$@"
 # nur auf leerem Cluster, danach verwaltet Argo CD sich selbst
 if [ -z "$(kubectl -n argocd get deploy argocd-server -o name --ignore-not-found)" ]; then
-  kustomize build --enable-helm --load-restrictor LoadRestrictionsNone kubernetes/argocd/bootstrap/argocd/minimal | kubectl apply --server-side ${d:+"$d"} -f -
+  kustomize build --enable-helm kubernetes/argocd/bootstrap/argocd | kubectl apply --server-side ${d:+"$d"} -f -
   [ -n "$d" ] || kubectl -n argocd rollout status deploy/argocd-server --timeout=300s
 fi
-kubectl apply --server-side --force-conflicts ${d:+"$d"} -k kubernetes/argocd/projects
-kubectl apply --server-side --force-conflicts ${d:+"$d"} -k kubernetes/argocd/bootstrap/prod
+kubectl apply --server-side --force-conflicts ${d:+"$d"} -k kubernetes/argocd/bootstrap
 kubectl -n argocd get application root
