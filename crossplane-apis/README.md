@@ -18,7 +18,7 @@ Crossplane itself, the functions and the RBAC for the compositions live in
 ## Release
 
 - Pull request: the `crossplane-apis` workflow renders every example, validates the output against the XRDs and builds the package.
-- Merge to main with changes in `crossplane-apis/`: the workflow pushes the next patch version and tags it `crossplane-apis/v<version>`.
+- Merge to main with changes in `crossplane-apis/`: the workflow pushes the next patch version, counted from the tags in GHCR.
 - Renovate bumps `overlays/<env>/configuration.yaml`: staging merges itself, prod waits for review.
 
 Render and validate locally (needs Docker):

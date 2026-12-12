@@ -31,12 +31,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write
+      contents: read
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
 
       - name: Install crossplane CLI
         run: |
@@ -65,10 +63,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           minor=$(cat crossplane-apis/VERSION)
-          last=$(git tag -l "crossplane-apis/v${minor}.*" | sed 's/.*\.//' | sort -n | tail -1)
+          token=$(curl -fsS "https://ghcr.io/token?scope=repository:${PACKAGE#ghcr.io/}:pull" | jq -r .token)
+          last=$(curl -fsS -H "Authorization: Bearer $token" "https://ghcr.io/v2/${PACKAGE#ghcr.io/}/tags/list?n=1000" \
+            | jq -r '.tags[]' | sed -n "s/^v${minor//./\\.}\.\([0-9]*\)$/\1/p" | sort -n | tail -1)
           version="v${minor}.$(( ${last:--1} + 1 ))"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           crossplane xpkg push -f /tmp/apis.xpkg "${PACKAGE}:${version}"
-          git tag "crossplane-apis/${version}"
-          git push origin "crossplane-apis/${version}"
           echo "${PACKAGE}:${version}" >> "$GITHUB_STEP_SUMMARY"
