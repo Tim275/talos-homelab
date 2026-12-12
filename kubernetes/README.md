@@ -3,15 +3,10 @@
 ## Cilium
 Comes with the Talos machine config, see `tofu/stacks/cluster`.
 
-## CRDs
-```bash
-kustomize build --enable-helm kubernetes/argocd/crds | kubectl apply --server-side --force-conflicts -f -
-```
-
 ## Argo CD
+A minimal Argo CD without route, secrets and monitoring. The root app then brings CRDs, priority classes and projects in sync waves, and the `argocd` app replaces this install with `overlays/prod`.
 ```bash
-kubectl apply -f kubernetes/argocd/bootstrap/base/priority-classes.yaml
-kustomize build --enable-helm --load-restrictor LoadRestrictionsNone kubernetes/argocd/bootstrap/argocd/overlays/prod | kubectl apply --server-side --force-conflicts -f -
+kustomize build --enable-helm --load-restrictor LoadRestrictionsNone kubernetes/argocd/bootstrap/argocd/minimal | kubectl apply --server-side -f -
 kubectl -n argocd rollout status deploy/argocd-server
 kubectl -n argocd get secret argocd-initial-admin-secret -ojson | jq -r '.data.password | @base64d'
 ```
@@ -23,7 +18,7 @@ kubectl apply --server-side --force-conflicts -k kubernetes/argocd/bootstrap/pro
 ```
 
 ## Staging
-Same steps with `overlays/staging` and `bootstrap/staging`.
+Same steps with `bootstrap/staging` for the root app.
 
 The `clusters` app (synced by root) labels the in-cluster secret with its environment, the ApplicationSets deploy `overlays/<environment>`.
 
