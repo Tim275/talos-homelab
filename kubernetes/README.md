@@ -6,19 +6,18 @@ Comes with the Talos machine config, see `tofu/stacks/cluster`.
 ## Argo CD
 A minimal Argo CD without route, secrets and monitoring. The root app then brings CRDs, priority classes and projects in sync waves, and the `argocd` app replaces this install with `overlays/prod`.
 ```bash
-kustomize build --enable-helm --load-restrictor LoadRestrictionsNone kubernetes/argocd/bootstrap/argocd/minimal | kubectl apply --server-side -f -
+kustomize build --enable-helm kubernetes/argocd/bootstrap/argocd | kubectl apply --server-side -f -
 kubectl -n argocd rollout status deploy/argocd-server
 kubectl -n argocd get secret argocd-initial-admin-secret -ojson | jq -r '.data.password | @base64d'
 ```
 
 ## Root app
 ```bash
-kubectl apply --server-side --force-conflicts -k kubernetes/argocd/projects
-kubectl apply --server-side --force-conflicts -k kubernetes/argocd/bootstrap/prod
+kubectl apply --server-side -k kubernetes/argocd/bootstrap
 ```
 
 ## Staging
-Same steps with `bootstrap/staging` for the root app.
+Same steps, with `-k kubernetes/argocd/projects` and `-k kubernetes/argocd/bootstrap/staging` for the root app.
 
 The `clusters` app (synced by root) labels the in-cluster secret with its environment, the ApplicationSets deploy `overlays/<environment>`.
 
