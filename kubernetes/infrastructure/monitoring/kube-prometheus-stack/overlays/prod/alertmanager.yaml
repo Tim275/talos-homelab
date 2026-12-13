@@ -74,23 +74,6 @@ alertmanager:
             color: '{{ template "slack.color" . }}'
             actions: *critical-actions
 
-      - name: 'jira-ticket'
-        jira_configs:
-          - api_url: https://timourmiagol.atlassian.net/rest/api/2/
-            api_type: cloud
-            project: SCRUM
-            issue_type: Task
-            summary: '{{ template "jira.summary" . }}'
-            description: '{{ template "jira.description" . }}'
-            labels: ['alertmanager', '{{ or .CommonLabels.tenant "platform" }}']
-            resolve_transition: Erledigt
-            reopen_transition: Zu erledigen
-            reopen_duration: 24h
-            send_resolved: true
-            http_config:
-              basic_auth:
-                username: timour.miagol@outlook.de
-                password_file: /etc/alertmanager/secrets/jira-api/token
   templateFiles:
     homelab.tmpl: |-
       {{ define "slack.icon" -}}
@@ -196,25 +179,4 @@ alertmanager:
       {{- end -}}
       {{- end }}
 
-      {{ define "jira.summary" -}}
-      {{ .CommonLabels.alertname }}{{ with .CommonLabels.namespace }} · {{ . }}{{ end }}{{ if eq (len .Alerts.Firing) 1 }}{{ with (index .Alerts.Firing 0).Annotations.summary }} — {{ . }}{{ end }}{{ end }}
-      {{- end }}
-
-      {{ define "jira.description" -}}
-      h3. Was ist los
-      {{ range .Alerts.Firing }}* {{ .Annotations.summary }}
-      {{ end }}
-      {{ with (index .Alerts 0).Annotations.description }}{{ . }}
-      {{ end }}
-      h3. Was tun
-      {{ with (index .Alerts 0).Annotations.action }}{noformat}{{ . }}{noformat}{{ else }}Runbook lesen.{{ end }}
-
-      h3. Links
-      {{ with (index .Alerts 0).Annotations.runbook_url }}* [Runbook|{{ . }}]
-      {{ end }}{{ if (index .Alerts 0).Annotations.dashboard_url }}* [Dashboard|{{ template "alert.dashboard_url" . }}]
-      {{ end }}* [Abfrage in Prometheus|{{ (index .Alerts 0).GeneratorURL }}]
-      * [Stummschalten|{{ template "slack.silenceURL" . }}]
-
-      _{{ .CommonLabels.severity }} · schließt sich selbst, wenn der Alarm endet_
-      {{- end }}
 #

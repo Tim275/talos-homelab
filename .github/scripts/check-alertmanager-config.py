@@ -34,7 +34,7 @@ def link_cases(path: Path) -> list[tuple[str, str]]:
     ]
 
 
-RENDER_ALL = ["slack.body", "telegram.body", "jira.summary", "jira.description"]
+RENDER_ALL = ["slack.body", "telegram.body"]
 
 
 def merge(a, b):
