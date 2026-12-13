@@ -1,0 +1,67 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: openbao-bucket-lock
+  namespace: openbao
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  ttlSecondsAfterFinished: 600
+  backoffLimit: 10
+  template:
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bucket-lock
+          image: docker.io/alpine/k8s
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: ENDPOINT
+              value: https://aoostar.timourhomelab.org:7443
+            - name: HOME
+              value: /tmp
+            - name: AWS_DEFAULT_REGION
+              value: us-east-1
+            - name: BUCKET
+              value: openbao-backups
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: openbao-backup-s3
+                  key: accessKeyId
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openbao-backup-s3
+                  key: secretAccessKey
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              s3() { aws s3api --endpoint-url "$ENDPOINT" "$@"; }
+              s3 put-bucket-versioning --bucket "$BUCKET" --versioning-configuration Status=Enabled
+              s3 put-object-lock-configuration --bucket "$BUCKET" \
+                --object-lock-configuration '{"ObjectLockEnabled":"Enabled","Rule":{"DefaultRetention":{"Mode":"COMPLIANCE","Days":14}}}'
+              s3 put-bucket-lifecycle-configuration --bucket "$BUCKET" \
+                --lifecycle-configuration '{"Rules":[{"ID":"noncurrent","Status":"Enabled","Filter":{"Prefix":""},"NoncurrentVersionExpiration":{"NoncurrentDays":15},"Expiration":{"ExpiredObjectDeleteMarker":true}}]}'
+              s3 get-bucket-versioning --bucket "$BUCKET"
+              s3 get-object-lock-configuration --bucket "$BUCKET"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+#
