@@ -1,0 +1,69 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: cnpg-worm-bucket
+  namespace: postgres
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  ttlSecondsAfterFinished: 600
+  backoffLimit: 10
+  template:
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worm-bucket
+          image: docker.io/alpine/k8s
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: HOME
+              value: /tmp
+            - name: AWS_DEFAULT_REGION
+              value: us-east-1
+            - name: BUCKET
+              value: cnpg-postgres-worm
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: cnpg-postgres-backup
+                  key: AWS_ACCESS_KEY_ID
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: cnpg-postgres-backup
+                  key: AWS_SECRET_ACCESS_KEY
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              s3() { aws s3api --endpoint-url "$ENDPOINT" "$@"; }
+              s3 head-bucket --bucket "$BUCKET" 2>/dev/null || s3 create-bucket --bucket "$BUCKET" --object-lock-enabled-for-bucket
+              s3 put-object-lock-configuration --bucket "$BUCKET" \
+                --object-lock-configuration '{"ObjectLockEnabled":"Enabled","Rule":{"DefaultRetention":{"Mode":"COMPLIANCE","Days":30}}}'
+              s3 put-bucket-lifecycle-configuration --bucket "$BUCKET" \
+                --lifecycle-configuration '{"Rules":[{"ID":"noncurrent","Status":"Enabled","Filter":{"Prefix":""},"NoncurrentVersionExpiration":{"NoncurrentDays":31},"Expiration":{"ExpiredObjectDeleteMarker":true}}]}'
+              echo probe > /tmp/probe
+              s3 put-object --bucket "$BUCKET" --key .worm-selftest --body /tmp/probe >/dev/null
+              vid=$(s3 list-object-versions --bucket "$BUCKET" --prefix .worm-selftest --query 'Versions[0].VersionId' --output text)
+              if s3 delete-object --bucket "$BUCKET" --key .worm-selftest --version-id "$vid" 2>/dev/null; then
+                echo "object lock not enforced on $BUCKET"; exit 1
+              fi
+              s3 get-object-lock-configuration --bucket "$BUCKET"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
