@@ -14,7 +14,12 @@ on:
     paths:
       - "tofu/stacks/cluster/**"
       - "tofu/modules/**"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      allow_destroy:
+        description: apply a plan that destroys resources
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -170,6 +175,14 @@ jobs:
         run: |
           out=$("$GITHUB_WORKSPACE/.github/scripts/plan-hash.sh" tfplan)
           [ "${out%% *}" = "$APPROVED" ] || { echo "::error::Plan weicht vom freigegebenen ab: $APPROVED -> ${out%% *}"; exit 1; }
+
+      - name: destroy guard
+        working-directory: tofu/stacks/cluster
+        env:
+          ALLOW: ${{ inputs.allow_destroy }}
+        run: |
+          d=$("$GITHUB_WORKSPACE/.github/scripts/plan-destroys.sh" tfplan) || exit 1
+          [ -z "$d" ] || [ "$ALLOW" = "true" ] || { echo "::error::Plan loescht: ${d//$'\n'/ }"; exit 1; }
 
       - name: tofu apply
         working-directory: tofu/stacks/cluster

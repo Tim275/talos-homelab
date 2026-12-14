@@ -19,6 +19,11 @@ on:
       - "tofu/stacks/harbor/**"
       - "tofu/stacks/state/**"
   workflow_dispatch:
+    inputs:
+      allow_destroy:
+        description: apply a plan that destroys resources
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -245,6 +250,14 @@ jobs:
             } else {
               core.info(`Plan unveraendert seit der Freigabe (${applyHash.slice(0, 12)}...)`);
             }
+
+      - name: destroy guard
+        working-directory: tofu/stacks/${{ matrix.module }}
+        env:
+          ALLOW: ${{ inputs.allow_destroy }}
+        run: |
+          d=$("$GITHUB_WORKSPACE/.github/scripts/plan-destroys.sh" tfplan) || exit 1
+          [ -z "$d" ] || [ "$ALLOW" = "true" ] || { echo "::error::Plan loescht: ${d//$'\n'/ }"; exit 1; }
 
       - name: tofu apply
         working-directory: tofu/stacks/${{ matrix.module }}
