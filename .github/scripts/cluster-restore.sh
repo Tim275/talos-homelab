@@ -188,6 +188,10 @@ if kubectl -n harbor get secret harbor-robot-drova-pull >/dev/null 2>&1; then ec
 fi
 took Harbor
 
+echo "== Postgres"
+a=$(kubectl -n postgres get clusters.postgresql.cnpg.io postgres -o jsonpath='{.spec.plugins[?(@.isWALArchiver==true)].parameters.serverName}')
+echo "::warning::Postgres archiviert nach $a. Vor dem naechsten Neubau in postgres-cluster.yaml Quelle $a, Archiv ${a%r*}r$(( ${a##*r} + 1 ))" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+
 rto=${RTO_MIN:-240}
 m=$(( ($(date +%s) - t0s) / 60 ))
 if [ "$m" -le "$rto" ]; then echo "RTO: Daten $m min nach dem Neuaufbau zurueck, Ziel $rto min"
