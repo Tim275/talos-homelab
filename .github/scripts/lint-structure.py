@@ -12,6 +12,7 @@ Checks:
 - base/ and components/ hold no hostnames, addresses, node names or environment values, unless the component runs in prod only
 - every image of a component gets its tag in each overlay
 - the Cilium version of the Talos bootstrap equals the chart version Argo CD deploys
+- kustomize and helm carry one version in mise.toml, renovate.json and the validate workflow
 - the environment label is prod or staging
 - a row deploys the overlay of its own environment
 - every Application of prod also runs in staging and the other way round, exceptions are named in PROD_ONLY and STAGING_ONLY
@@ -49,6 +50,11 @@ FOLLOW_MAIN = {"tenants"}
 PINS_ON_MAIN = {"root", "applicationsets"}
 RELEASE = {"prod": re.compile(r"^v\d+\.\d+\.\d+$"), "staging": re.compile(r"^v\d+\.\d+\.\d+-rc\.\d+$")}
 ARGOCD_NAMESPACE_PROJECTS = {"argocd", "default"}
+RENDER_TOOL_PINS = {
+    "mise.toml": r'^{tool} = "([\d.]+)"',
+    "renovate.json": r'"{tool}": \{{ "version": "([\d.]+)"',
+    ".github/workflows/kustomize-validate.yml": r'(?:Install {tool}\s+run: \|\s+VERSION="|setup-{tool}@[^\n]+\s+with:\s+version: v)([\d.]+)',
+}
 TRACKING = re.compile(r"^\s*argocd\.argoproj\.io/(?:tracking-id|instance):", re.M)
 DEPRECATED = ("commonLabels", "patchesStrategicMerge", "patchesJson6902", "vars")
 ENV_SPECIFIC = {
@@ -446,6 +452,14 @@ def main(path: str) -> int:
         want = next((str(h.get("version")).lstrip("v") for d in load(chart) for h in d.get("helmCharts") or [] if h.get("name") == "cilium"), None)
         if boot and want and boot.group(1) != want:
             err(job.relative_to(repo), f"bootstrap installs Cilium {boot.group(1)}, Argo CD deploys {want}")
+
+    for tool in ("kustomize", "helm"):
+        pins = {}
+        for f, pattern in RENDER_TOOL_PINS.items():
+            m = re.search(pattern.format(tool=tool), (repo / f).read_text(), re.M)
+            pins[f] = m.group(1) if m else "no pin"
+        if len(set(pins.values())) > 1:
+            err("mise.toml", f"{tool} differs: " + ", ".join(f"{v} in {f}" for f, v in pins.items()))
 
     failed += len(global_errors)
     print(f"\nSummary: {len(comps)} components, {len(starts)} rows, {failed} failed")
