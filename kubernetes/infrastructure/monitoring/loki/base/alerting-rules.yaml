@@ -187,6 +187,14 @@ data:
               description: "ACME schlaegt fehl. Wird erst in Wochen zum Ausfall — deshalb frueh melden."
               action: "kubectl get certificate,certificaterequest,order -A | grep -v True"
 
+          - alert: LogsGrafanaPluginMissing
+            expr: 'sum by (pod) (count_over_time({namespace="grafana", container="grafana"} |~ "Failed to install plugin|Could not find plugin definition" [10m])) > 0'
+            labels: {severity: warning, component: observability, source: loki}
+            annotations:
+              summary: "Grafana: Datenquellen-Plugin fehlt ({{ $labels.pod }})"
+              description: "Grafana hat ein Plugin abgemeldet oder nicht geladen, Dashboards zeigen 'datasource not found'. grafana_plugin_build_info bleibt dabei gruen, nur das Log zeigt es."
+              action: "kubectl -n grafana logs deploy/grafana-deployment -c grafana | grep -E 'Failed to install plugin|plugin definition'; [plugins] preinstall_auto_update muss false sein."
+
           - alert: LogsArgoCDSyncFailure
             expr: 'sum by (pod) (count_over_time({namespace="argocd"} |~ "(?i)(ComparisonError|failed to sync|rpc error.*repo)" [15m])) > 3'
             for: 10m
