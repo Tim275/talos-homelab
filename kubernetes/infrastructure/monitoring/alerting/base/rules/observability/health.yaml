@@ -75,6 +75,22 @@ spec:
             description: "Prometheus cannot scrape {{ $labels.instance }} for >15min."
             action: "Check {{ $labels.instance }} ({{ $labels.job }}): is the exporter/pod up? ServiceMonitor selector + network policy?"
 
+        - alert: RemoteWriteFailing
+          expr: |
+            sum by (job, url) (
+                rate(prometheus_remote_storage_samples_retried_total[5m]) > 0
+              or rate(prometheus_remote_storage_samples_failed_total[5m]) > 0
+            )
+          for: 15m
+          labels:
+            severity: warning
+            component: observability
+          annotations:
+            dashboard_url: "/d/prometheus-stats"
+            summary: "{{ $labels.job }}: remote write to {{ $labels.url }} failing ({{ $value | humanize }} samples/s)"
+            description: "Samples are retried or dropped, the target gets no data. A target that no longer exists (scaled-down replica) retries forever."
+            action: "kubectl -n monitoring logs -l app.kubernetes.io/component=metrics-generator | grep 'Failed to send'; check that {{ $labels.url }} resolves and accepts writes."
+
         - alert: GrafanaDown
           expr: absent(up{job="grafana-service"}) or up{job="grafana-service"} == 0
           for: 5m
@@ -85,7 +101,7 @@ spec:
             dashboard_url: "/d/prometheus-stats"
             summary: "Grafana is down"
             description: "Grafana unreachable >5min — dashboards unavailable (alerting unaffected)."
-            action: "kubectl -n monitoring rollout restart deploy/grafana; check logs + its DB/datasources."
+            action: "kubectl -n grafana rollout restart deploy/grafana-deployment; check logs + its DB/datasources."
 
         - alert: RolloutAborted
           expr: rollout_phase{phase=~"Abort|Error|Timeout"} == 1

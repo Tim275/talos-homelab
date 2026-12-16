@@ -1,0 +1,37 @@
+rule_files:
+  - .rules.generated.yaml
+evaluation_interval: 1m
+tests:
+  # target gone: retries only, nothing counted as failed
+  - interval: 1m
+    input_series:
+      - series: 'prometheus_remote_storage_samples_retried_total{job="monitoring/metrics-generator",url="http://prometheus-1/api/v1/write",remote_name="a"}'
+        values: '0+60x30'
+      - series: 'prometheus_remote_storage_samples_failed_total{job="monitoring/metrics-generator",url="http://prometheus-1/api/v1/write",remote_name="a"}'
+        values: '0+0x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: RemoteWriteFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: observability
+              job: monitoring/metrics-generator
+              url: http://prometheus-1/api/v1/write
+            exp_annotations:
+              dashboard_url: "/d/prometheus-stats"
+              summary: "monitoring/metrics-generator: remote write to http://prometheus-1/api/v1/write failing (1 samples/s)"
+              description: "Samples are retried or dropped, the target gets no data. A target that no longer exists (scaled-down replica) retries forever."
+              action: "kubectl -n monitoring logs -l app.kubernetes.io/component=metrics-generator | grep 'Failed to send'; check that http://prometheus-1/api/v1/write resolves and accepts writes."
+
+  # healthy target, no alert
+  - interval: 1m
+    input_series:
+      - series: 'prometheus_remote_storage_samples_retried_total{job="monitoring/metrics-generator",url="http://prometheus-0/api/v1/write",remote_name="b"}'
+        values: '0+0x30'
+      - series: 'prometheus_remote_storage_samples_failed_total{job="monitoring/metrics-generator",url="http://prometheus-0/api/v1/write",remote_name="b"}'
+        values: '0+0x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: RemoteWriteFailing
+        exp_alerts: []
