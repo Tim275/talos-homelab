@@ -1,0 +1,37 @@
+rule_files:
+  - .rules.generated.yaml
+evaluation_interval: 1m
+tests:
+  # metric export fails, a zero span series with the same labels must not hide it
+  - interval: 1m
+    input_series:
+      - series: 'otelcol_exporter_send_failed_metric_points{job="otel-collector-collector-monitoring",exporter="prometheusremotewrite/1",pod="otel-collector-collector-klbvs"}'
+        values: '0+60x20'
+      - series: 'otelcol_exporter_send_failed_spans{job="otel-collector-collector-monitoring",exporter="prometheusremotewrite/1",pod="otel-collector-collector-klbvs"}'
+        values: '0+0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: OtelCollectorExportFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: observability
+              job: otel-collector-collector-monitoring
+              exporter: prometheusremotewrite/1
+            exp_annotations:
+              dashboard_url: "/d/otel-collector"
+              summary: "otel-collector-collector-monitoring: exporter prometheusremotewrite/1 failing (1 items/s dropped)"
+              description: "Backend unreachable or rejecting, data from this exporter is lost. Retries fill the exporter queue until the collector OOMs."
+              action: "kubectl logs -n opentelemetry -l app.kubernetes.io/component=opentelemetry-collector | grep 'Exporting failed'; check the exporter endpoint."
+
+  # no failures, no alert
+  - interval: 1m
+    input_series:
+      - series: 'otelcol_exporter_send_failed_metric_points{job="otel-collector-collector-monitoring",exporter="prometheusremotewrite",pod="otel-collector-collector-klbvs"}'
+        values: '0+0x20'
+      - series: 'otelcol_exporter_send_failed_log_records{job="otel-collector-collector-monitoring",exporter="otlphttp/loki",pod="otel-collector-collector-klbvs"}'
+        values: '0+0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: OtelCollectorExportFailing
+        exp_alerts: []
