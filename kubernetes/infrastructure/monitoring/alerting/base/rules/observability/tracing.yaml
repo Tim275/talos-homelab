@@ -10,16 +10,21 @@ spec:
       interval: 60s
       rules:
         - alert: OtelCollectorExportFailing
-          expr: rate(otelcol_exporter_send_failed_spans[5m]) > 0
+          expr: |
+            sum by (job, exporter) (
+                rate(otelcol_exporter_send_failed_spans[5m]) > 0
+              or rate(otelcol_exporter_send_failed_metric_points[5m]) > 0
+              or rate(otelcol_exporter_send_failed_log_records[5m]) > 0
+            )
           for: 10m
           labels:
             severity: warning
-            component: tracing
+            component: observability
           annotations:
-            dashboard_url: "/d/jaeger-internals"
-            summary: "OTel-Collector failing to export spans ({{ $value | humanize }} spans/s)"
-            description: "Spans dropped — backend (Jaeger/Tempo) unreachable or rate-limited. All tracing affected."
-            action: "kubectl logs -n opentelemetry -l app.kubernetes.io/component=opentelemetry-collector | grep -i export; check Jaeger/Tempo reachability."
+            dashboard_url: "/d/otel-collector"
+            summary: "{{ $labels.job }}: exporter {{ $labels.exporter }} failing ({{ $value | humanize }} items/s dropped)"
+            description: "Backend unreachable or rejecting, data from this exporter is lost. Retries fill the exporter queue until the collector OOMs."
+            action: "kubectl logs -n opentelemetry -l app.kubernetes.io/component=opentelemetry-collector | grep 'Exporting failed'; check the exporter endpoint."
 
         - alert: TracingPipelineSilent
           expr: (sum(rate(otelcol_receiver_accepted_spans[15m])) or vector(0)) == 0
