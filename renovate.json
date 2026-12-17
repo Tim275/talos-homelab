@@ -60,6 +60,24 @@
   "ignorePaths": ["**/charts/**", "**/rendered/**"],
   "packageRules": [
     {
+      "description": "Dashboard-Quellen: eingebettetes JSON per dashboards.py neu bauen, Ansicht vor dem Merge pruefen",
+      "matchFileNames": ["kubernetes/platform/observability/grafana/base/community-dashboards/**"],
+      "matchDatasources": ["github-tags"],
+      "automerge": false,
+      "addLabels": ["manual-review-required", "dashboards"],
+      "postUpgradeTasks": {
+        "commands": ["python3 .github/scripts/dashboards.py {{{packageFile}}}"],
+        "installTools": { "python": {} },
+        "fileFilters": ["kubernetes/platform/observability/grafana/base/community-dashboards/**"],
+        "executionMode": "update"
+      }
+    },
+    {
+      "description": "CNPG-Dashboards: Tags heissen cluster-vX.Y.Z",
+      "matchPackageNames": ["cloudnative-pg/grafana-dashboards"],
+      "versioning": "regex:^cluster-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
       "description": "Automerge: Minor, Patch und Digest, wenn die Checks gruen sind. Jede Regel mit manual-review-required nimmt ihre Pakete wieder aus",
       "matchUpdateTypes": ["minor", "patch", "digest"],
       "automerge": true
@@ -397,6 +415,15 @@
     }
   ],
   "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Dashboard-Quellen auf GitHub: Version im Pfad",
+      "managerFilePatterns": ["/^kubernetes/platform/observability/grafana/base/community-dashboards/.+\\.yaml$/"],
+      "matchStrings": [
+        "(?:# source:|url:) \"?https://raw\\.githubusercontent\\.com/(?<depName>[\\w.-]+/[\\w.-]+)/(?<currentValue>(?:cluster-)?v?\\d+\\.\\d+\\.\\d+)/"
+      ],
+      "datasourceTemplate": "github-tags"
+    },
     {
       "customType": "regex",
       "description": "# renovate: <datasource>=<depName> [registry=…] [versioning=…]",
