@@ -56,6 +56,10 @@ def drop(pattern):
             return out
 
         d["panels"] = walk(d.get("panels", []))
+        for r in d.get("rows", []):
+            r["panels"] = walk(r.get("panels", []))
+        if "rows" in d:
+            d["rows"] = [r for r in d["rows"] if r["panels"]]
         return d
     return fn
 
@@ -180,7 +184,7 @@ FIXES = {
     "observability/otel-collector": [otel],
     "observability/tempo-operational": [drop(r"cortex-gw|tempo_vulture|promtail_custom|gauge_memberlist"), datasources("$ds", "$logsds")],
     "observability/tempo-reads": [drop_rows(r"^Gateway|cortex-gw")],
-    "observability/tempo-writes": [drop_rows(r"^Gateway|^Kafka|cortex-gw")],
+    "observability/tempo-writes": [drop_rows(r"^Gateway|^Kafka|cortex-gw"), drop(r"envoy_cluster_")],
     "security/trivy-operator": [drop(r"trivy_vulnerability_id|configaudit|rbacassessment|exposedsecret|infraassessment|trivy_cluster"), drop_empty_rows],
 }
 
