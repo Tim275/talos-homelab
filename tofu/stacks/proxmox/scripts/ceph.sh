@@ -8,6 +8,18 @@ command -v ceph-mon >/dev/null || pveceph install --repository no-subscription -
 [ -f /etc/pve/ceph.conf ] || pveceph init --network 192.168.0.0/24 --size 2 --min_size 1
 [ -d /var/lib/ceph/mon/ceph-$(hostname) ] || pveceph mon create
 [ -d /var/lib/ceph/mgr/ceph-$(hostname) ] || pveceph mgr create
+# Leistungszähler der Daemons, der mgr liefert sie ab Ceph 18 nicht mehr
+dpkg -s ceph-exporter >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y ceph-exporter
+id=ceph-exporter.$(hostname); k=/etc/ceph/ceph.client.$id.keyring
+[ -f $k ] || ceph auth get-or-create client.$id mon 'profile ceph-exporter' mgr 'allow r' osd 'allow r' -o $k
+chown ceph:ceph $k; chmod 600 $k
+install -D -m 644 /dev/stdin /etc/systemd/system/ceph-exporter@.service.d/keyring.conf <<'UNIT'
+[Service]
+ExecStart=
+ExecStart=/usr/bin/ceph-exporter -f --id %i --keyring /etc/ceph/ceph.client.%i.keyring --setuser ceph --setgroup ceph
+UNIT
+systemctl daemon-reload
+systemctl enable --now ceph-exporter@$id
 EOF
 done
 ssh root@192.168.0.59 bash -s <<'EOF'
