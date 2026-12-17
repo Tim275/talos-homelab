@@ -4,7 +4,7 @@
 Checks per dashboard:
 - spec.json is valid JSON if present
 - every panel target's datasource UID is in the known set
-- spec.url is reachable (HTTP 200) if used
+- spec.url dashboards are downloaded and checked like spec.json (unreachable = warning)
 - no panel gridPos overlap on the same row
 """
 import json
@@ -33,6 +33,17 @@ def fetch_url(url: str) -> tuple[int, str]:
         return e.code, str(e)
     except Exception as e:
         return 0, str(e)
+
+
+def fetch_json(url: str) -> dict | None:
+    req = urllib.request.Request(url, headers={"User-Agent": "dashboard-linter"})
+    for _ in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return json.load(r)
+        except Exception:
+            continue
+    return None
 
 
 def check_panel_datasources(panels: list, file: str, errors: list) -> None:
@@ -83,6 +94,11 @@ def lint_dashboard(path: Path, doc: dict, check_urls: bool) -> list[str]:
         check_grid_overlap(panels, errors)
 
     elif "url" in spec:
+        inner = fetch_json(spec["url"])
+        if inner is None:
+            print(f"::warning file={path}::cannot download {spec['url']}, datasources not checked")
+        else:
+            check_panel_datasources(inner.get("panels", []), str(path), errors)
         if check_urls:
             status, msg = fetch_url(spec["url"])
             if status != 200:
