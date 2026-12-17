@@ -1,0 +1,220 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dead-panel-check
+  namespace: grafana
+data:
+  check.py: |
+    import base64, json, os, re, sys, urllib.request
+
+    PROM = os.environ.get("PROM", "http://kube-prometheus-stack-prometheus.monitoring.svc:9090/api/v1")
+    GRAFANA = os.environ.get("GRAFANA", "http://grafana-service.grafana.svc:3000")
+    AUTH = "Basic " + base64.b64encode(f"{os.environ['GF_SECURITY_ADMIN_USER']}:{os.environ['GF_SECURITY_ADMIN_PASSWORD']}".encode()).decode()
+    DATASOURCES = {"prometheus", "loki", "tempo", "jaeger", "alertmanager", "elasticsearch", "grafana", "-- Grafana --", "-- Mixed --", "-- Dashboard --", "__expr__"}
+    DORMANT = json.load(open(os.path.join(os.path.dirname(__file__), "dormant.json")))  # Serie entsteht erst beim Ereignis oder Funktion ungenutzt
+
+
+    def get(url, auth=False):
+        req = urllib.request.Request(url, headers={"Authorization": AUTH} if auth else {})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.load(r)
+
+
+    known = set(get(PROM + "/label/__name__/values")["data"])
+    ds_uids = {d["uid"] for d in get(GRAFANA + "/api/datasources", True)} | DATASOURCES
+    tok = re.compile(r"(?<![\w$])([a-zA-Z:][a-zA-Z0-9_:]*)\s*(?=\{|\[)")
+    problems = []
+    for item in get(GRAFANA + "/api/search?type=dash-db&limit=5000", True):
+        d = get(f"{GRAFANA}/api/dashboards/uid/{item['uid']}", True)["dashboard"]
+        panels = d.get("panels") or [p for r in d.get("rows", []) for p in r.get("panels", [])]
+        stack = list(panels)
+        while stack:
+            p = stack.pop()
+            stack += p.get("panels", [])
+            title = p.get("title", "?")
+            refs = [p.get("datasource")] + [t.get("datasource") for t in p.get("targets", [])]
+            bad = sorted({r["uid"] for r in refs if isinstance(r, dict) and r.get("uid") and not str(r["uid"]).startswith("$") and r["uid"] not in ds_uids})
+            if bad:
+                problems.append(f"{item['uid']} / {title}: unknown datasource {', '.join(bad)}")
+                continue
+            exprs = [t["expr"] for t in p.get("targets", []) if t.get("expr") and not t.get("hide")]
+            used = {m for e in exprs for m in tok.findall(e) if "_" in m}
+            if used and not used & known and title not in DORMANT.get(item["uid"], []):
+                problems.append(f"{item['uid']} / {title}: no metric exists ({', '.join(sorted(used))[:120]})")
+
+    print(f"{len(known)} metric names, {len(ds_uids)} datasources")
+    if not problems:
+        print("OK, every panel has a datasource and at least one existing metric")
+        sys.exit(0)
+    print(f"\n{len(problems)} dead panel(s):")
+    print("\n".join("  " + p for p in sorted(problems)))
+    print("\nFix the query or datasource, install the exporter, or list the panel in dormant.json.")
+    sys.exit(1)
+  dormant.json: |
+    {
+      "Mh1Ly1ZNz": [
+        "Average Response Time",
+        "Response Time (99th)"
+      ],
+      "alloy-loki": [
+        "Journal lines read in $cluster"
+      ],
+      "ceph-cephfs-overview": [
+        "Client Request Load - $mds_servers"
+      ],
+      "ceph-cluster": [
+        "Ceph MDS Versions"
+      ],
+      "cilium-agent": [
+        "# operations (max node)",
+        "# operations (sum all nodes)",
+        "# system calls (average node)",
+        "# system calls (max node)",
+        "Events received (average node)",
+        "Service Updates",
+        "latency (average node)",
+        "latency (max node)",
+        "system call latency (avg node)",
+        "system call latency (max node)"
+      ],
+      "drova-overview": [
+        "Consumer Processing p95 (messaging_*)",
+        "Publish / Consume per Service (messaging_*)"
+      ],
+      "drova-service-detail": [
+        "Consumer Lag (per group, per topic)",
+        "Consumer Throughput (msg/s consumed)"
+      ],
+      "envoy-gateway-global": [
+        "Avg Delete Duration",
+        "Deleted Resources Status",
+        "Recovered Panics",
+        "Total Delete Duration Bucket",
+        "Total Deleted Infrastructures",
+        "Total Deleted Resources",
+        "p50 Delete Duration",
+        "p99 Delete Duration"
+      ],
+      "etcd": [
+        "etcd active peers",
+        "etcd mvcc ranges",
+        "etcd peer round trip time"
+      ],
+      "hubble": [
+        "HTTP Protocol Usage",
+        "HTTP Request/Response Latency (p50)",
+        "HTTP Request/Response Latency (p99)",
+        "HTTP Requests",
+        "HTTP responses"
+      ],
+      "istio-control-plane": [
+        "Injection"
+      ],
+      "k8s-apiserver": [
+        "etcd helper cache hit ratio"
+      ],
+      "k8s-cluster-overview": [
+        "CPU Core Throttled by instance",
+        "Kubernetes Pods Status Reason"
+      ],
+      "k8s-node-overview": [
+        "IRQ Detail",
+        "PIDs Number and Limit",
+        "Power Supply",
+        "Processes Detailed States",
+        "TCP Stat",
+        "Threads Number and Limit"
+      ],
+      "k8s-views-namespaces": [
+        "Kubernetes Pods Status Reason"
+      ],
+      "k8s-views-nodes": [
+        "Number of CPU Core Throttled"
+      ],
+      "kafka-exporter": [
+        "Lag by  Consumer Group",
+        "Message consume per minute"
+      ],
+      "keda-scaled-job": [
+        "Scaled Jobs Errors"
+      ],
+      "kyverno": [
+        "Deleted Objects (Last 24 Hours)",
+        "Deleted Objects (per-policy)",
+        "Deletion Failures (Last 24 Hours)",
+        "Deletion Failures (per-policy)",
+        "Image Validating Policies"
+      ],
+      "loki-stack": [
+        "Loki (distributor) - failed batch appends sent to ingesters"
+      ],
+      "openbao-metrics": [
+        "Consul Requests"
+      ],
+      "strimzi-operators": [
+        "Failed Reconciliation per hour"
+      ],
+      "tempo-operational": [
+        "Objects Combined / s",
+        "Objects Written / s",
+        "Pushes Failing (Distributor)"
+      ],
+      "tempo-service-graph": [
+        "Spans dropped (5m)"
+      ],
+      "tempo-writes": [
+        "Envoy remaining requests/connections",
+        "Kafka append records / sec",
+        "Kafka failed append records / sec",
+        "Kafka write bytes / sec",
+        "QPS"
+      ],
+      "vector-throughput": [
+        "Buffer-full events (back-pressure)"
+      ],
+      "velero-overview": [
+        "Active Backup",
+        "Backup Count"
+      ]
+    }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: dead-panel-check
+  namespace: grafana
+spec:
+  schedule: "23 6 * * 1"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: check
+              image: docker.io/library/python
+              command: ["python3", "/scripts/check.py"]
+              envFrom:
+                - secretRef:
+                    name: grafana-admin
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+          volumes:
+            - name: scripts
+              configMap:
+                name: dead-panel-check
