@@ -1,0 +1,33 @@
+rule_files:
+  - .rules.generated.yaml
+evaluation_interval: 1m
+tests:
+  # traffic without any 5xx series: availability is 1, not empty
+  - interval: 1m
+    input_series:
+      - series: 'envoy_cluster_upstream_rq_total{namespace="gateway",envoy_cluster_name="httproute/drova/api/rule/0"}'
+        values: '0+60x90'
+    promql_expr_test:
+      - expr: slo:edge_availability:ratio_rate5m
+        eval_time: 60m
+        exp_samples:
+          - labels: 'slo:edge_availability:ratio_rate5m'
+            value: 1
+      - expr: slo:edge_availability:ratio_rate1h
+        eval_time: 80m
+        exp_samples:
+          - labels: 'slo:edge_availability:ratio_rate1h'
+            value: 1
+  # 10 % 5xx: availability 0.9
+  - interval: 1m
+    input_series:
+      - series: 'envoy_cluster_upstream_rq_total{namespace="gateway",envoy_cluster_name="httproute/drova/api/rule/0"}'
+        values: '0+60x90'
+      - series: 'envoy_cluster_upstream_rq_xx{namespace="gateway",envoy_cluster_name="httproute/drova/api/rule/0",envoy_response_code_class="5"}'
+        values: '0+6x90'
+    promql_expr_test:
+      - expr: slo:edge_availability:ratio_rate5m
+        eval_time: 60m
+        exp_samples:
+          - labels: 'slo:edge_availability:ratio_rate5m'
+            value: 0.9
