@@ -10,6 +10,7 @@ tofu test
 
 ```
 cluster      Proxmox VMs, Talos
+crossplane-azure  resource group, Entra ID app and roles for the Crossplane Azure providers
 proxmox      hosts, storages, tokens, firewall (first apply as root@pam)
 netbird
 uptime-kuma
@@ -46,7 +47,7 @@ export TF_ENCRYPTION="$(cat ~/.homelab/tofu-encryption/<stack>.hcl)"
 CI reads `TF_ENCRYPTION_CLUSTER`, `TF_ENCRYPTION_PROXMOX`, `TF_ENCRYPTION_NETBIRD`, `TF_ENCRYPTION_UPTIME_KUMA`, `TF_ENCRYPTION_HARBOR` and `TF_ENCRYPTION_STATE`.
 
 ## CI
-`netbird`, `uptime-kuma` and `harbor` are applied after the merge (`tofu-cd`), `cluster` by `tofu-root-cd`, `proxmox` by `tofu-proxmox-cd`. Every apply waits for approval in the GitHub environment `tofu-apply`. `state` is only planned, apply it by hand.
+`netbird`, `uptime-kuma` and `harbor` are applied after the merge (`tofu-cd`), `cluster` by `tofu-root-cd`, `proxmox` by `tofu-proxmox-cd`. Every apply waits for approval in the GitHub environment `tofu-apply`. `state` is only planned, apply it by hand. `crossplane-azure` creates Entra ID apps and role assignments, which the CI apps may not do: plan and apply it by hand as Global Administrator.
 
 Plan and drift sign in with an Azure app that can only read the state, so they run with `-lock=false`. Apply uses its own app that can only sign in from the environment `tofu-apply` (secret `AZURE_APPLY_CLIENT_ID`).
 
