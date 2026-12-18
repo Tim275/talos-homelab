@@ -10,7 +10,9 @@ if [ "$ACTION" = create ]; then
   ! echo "$ADDRESS" | LC_ALL=C grep -Eq '^[a-z]{1,5}[0-9]{2,12}$' || { echo "address must be a name, not a customer number"; exit 1; }
 fi
 SERVICES=$(printf '%s' "${SERVICES:-}" | tr '[:upper:],' '[:lower:] ' | xargs -n1 | sort -u)
-allowed=$(yq '.spec.versions[0].schema.openAPIV3Schema.properties.spec.properties.services.items.enum[]' crossplane-apis/apis/customer/definition.yaml)
+version=$(sed -n 's|.*/platform-api:\(v[0-9.]*\)@.*|\1|p' kubernetes/platform/automation/crossplane/overlays/prod/configuration.yaml)
+definition=$(curl -fsSL "https://raw.githubusercontent.com/Tim275/platform-api/${version:?package version not found}/apis/customer/definition.yaml")
+allowed=$(printf '%s\n' "$definition" | yq '.spec.versions[0].schema.openAPIV3Schema.properties.spec.properties.services.items.enum[]')
 hint="allowed: $(printf '%s' "$allowed" | tr '\n' ' ')"
 
 environments='staging prod'
