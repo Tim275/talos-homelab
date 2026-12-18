@@ -1,5 +1,7 @@
 data "azuread_client_config" "current" {}
 
+data "azurerm_subscription" "current" {}
+
 data "azuread_application_published_app_ids" "well_known" {}
 
 data "azuread_service_principal" "msgraph" {
@@ -47,7 +49,7 @@ resource "azurerm_role_assignment" "contributor" {
 data "azurerm_role_definition" "assignable" {
   for_each = toset(var.assignable_roles)
   name     = each.value
-  scope    = azurerm_resource_group.crossplane.id
+  scope    = data.azurerm_subscription.current.id
 }
 
 locals {
