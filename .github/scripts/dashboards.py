@@ -174,6 +174,7 @@ def otel(d):
 
 
 CILIUM = drop(r'family="ipv6"|_ec2_|ipam_interface')
+TEMPO_MONO = exprs((r'job=~?"\(?\$namespace\)?/[^"]*"', 'job="tempo-mono"'), (r'job=~"\.\*/distributor"', 'job="tempo-mono"'))  # one process, one job
 FIXES = {
     "data/cnpg-postgres": [cnpg],
     "gitops/argocd-overview": [argocd],
@@ -183,9 +184,9 @@ FIXES = {
     "network/envoy-gateway-global": [datasources("$datasource")],
     "observability/loki-stack": [loki],
     "observability/otel-collector": [otel],
-    "observability/tempo-operational": [drop(r"cortex-gw|tempo_vulture|promtail_custom|gauge_memberlist"), datasources("$ds", "$logsds")],
-    "observability/tempo-reads": [drop_rows(r"^Gateway|cortex-gw"), drop(r"tempo_ingest_")],
-    "observability/tempo-writes": [drop_rows(r"^Gateway|^Kafka|cortex-gw"), drop(r"envoy_cluster_")],
+    "observability/tempo-operational": [drop(r"cortex-gw|tempo_vulture|promtail_custom|gauge_memberlist"), datasources("$ds", "$logsds"), TEMPO_MONO],
+    "observability/tempo-reads": [drop_rows(r"^Gateway|cortex-gw"), drop(r"tempo_ingest_|external_endpoint"), TEMPO_MONO],
+    "observability/tempo-writes": [drop_rows(r"^Gateway|^Kafka|cortex-gw"), drop(r"envoy_cluster_"), TEMPO_MONO],
     "security/trivy-operator": [drop(r"trivy_vulnerability_id|configaudit|rbacassessment|exposedsecret|infraassessment|trivy_cluster"), drop_empty_rows],
 }
 
