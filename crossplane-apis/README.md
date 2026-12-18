@@ -8,6 +8,7 @@ apis/customer/            Customer: services list, creates one instance per serv
 apis/customernamespace/   namespace per instance: Pod Security restricted, quota, limits, default-deny network
 apis/n8ninstance/         n8n with its own namespace, database and encryption key
 apis/postgresdatabase/    role, database and credentials in the central Postgres
+apis/appenvironment/      Azure: VNet, subnet, storage account and Key Vault reachable only from the subnet, Entra ID app with read access
 examples/                 one example per API, rendered in CI
 VERSION                   major.minor, the patch number counts releases
 ```

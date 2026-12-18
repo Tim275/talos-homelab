@@ -1,0 +1,179 @@
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: appenvironment
+spec:
+  compositeTypeRef:
+    apiVersion: platform.tim275.github.io/v1alpha1
+    kind: AppEnvironment
+  mode: Pipeline
+  pipeline:
+    - step: environment
+      functionRef:
+        name: function-environment-configs
+      input:
+        apiVersion: environmentconfigs.fn.crossplane.io/v1beta1
+        kind: Input
+        spec:
+          environmentConfigs:
+            - type: Reference
+              ref:
+                name: azure
+    - step: render
+      functionRef:
+        name: function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            {{- $xr := .observed.composite.resource }}
+            {{- $env := index .context "apiextensions.crossplane.io/environment" }}
+            {{- $name := $xr.metadata.name }}
+            {{- $hash := sha256sum (printf "%s/%s/%s" $xr.metadata.namespace $name ($xr.metadata.uid | default "")) | trunc 22 }}
+            {{- $obs := .observed.resources | default dict }}
+            {{- $subnetId := dig "subnet" "resource" "status" "atProvider" "id" "" $obs }}
+            {{- $storageId := dig "storage" "resource" "status" "atProvider" "id" "" $obs }}
+            {{- $vaultId := dig "vault" "resource" "status" "atProvider" "id" "" $obs }}
+            {{- $principalId := dig "principal" "resource" "status" "atProvider" "objectId" "" $obs }}
+            ---
+            apiVersion: network.azure.m.upbound.io/v1beta2
+            kind: VirtualNetwork
+            metadata:
+              name: {{ $name }}
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: vnet
+            spec:
+              forProvider:
+                location: {{ $env.location }}
+                resourceGroupName: {{ $env.resourceGroup }}
+                addressSpace:
+                  - {{ $xr.spec.cidr }}
+            ---
+            apiVersion: network.azure.m.upbound.io/v1beta2
+            kind: Subnet
+            metadata:
+              name: {{ $name }}
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: subnet
+            spec:
+              forProvider:
+                resourceGroupName: {{ $env.resourceGroup }}
+                virtualNetworkNameRef:
+                  name: {{ $name }}
+                addressPrefixes:
+                  - {{ $xr.spec.cidr }}
+                serviceEndpoint:
+                  - Microsoft.Storage
+                  - Microsoft.KeyVault
+            ---
+            apiVersion: storage.azure.m.upbound.io/v1beta2
+            kind: Account
+            metadata:
+              name: {{ $name }}
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: storage
+                crossplane.io/external-name: xp{{ $hash }}
+            spec:
+              forProvider:
+                location: {{ $env.location }}
+                resourceGroupName: {{ $env.resourceGroup }}
+                accountKind: StorageV2
+                accountTier: Standard
+                accountReplicationType: {{ $xr.spec.replication }}
+                minTlsVersion: TLS1_2
+                httpsTrafficOnlyEnabled: true
+                sharedAccessKeyEnabled: false
+                allowNestedItemsToBePublic: false
+                networkRules:
+                  defaultAction: Deny
+                  bypass:
+                    - AzureServices
+                  virtualNetworkSubnetIdsRefs:
+                    - name: {{ $name }}
+            ---
+            apiVersion: keyvault.azure.m.upbound.io/v1beta2
+            kind: Vault
+            metadata:
+              name: {{ $name }}
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: vault
+                crossplane.io/external-name: kv{{ $hash }}
+            spec:
+              forProvider:
+                location: {{ $env.location }}
+                resourceGroupName: {{ $env.resourceGroup }}
+                tenantId: {{ $env.tenantId }}
+                skuName: standard
+                rbacAuthorizationEnabled: true
+                softDeleteRetentionDays: 7
+                purgeProtectionEnabled: false
+                {{- if $subnetId }}
+                networkAcls:
+                  defaultAction: Deny
+                  bypass: AzureServices
+                  virtualNetworkSubnetIds:
+                    - {{ $subnetId }}
+                {{- end }}
+            ---
+            apiVersion: applications.azuread.m.upbound.io/v1beta1
+            kind: Application
+            metadata:
+              name: {{ $name }}
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: app
+            spec:
+              forProvider:
+                displayName: {{ $xr.metadata.namespace }}-{{ $name }}
+            ---
+            apiVersion: serviceprincipals.azuread.m.upbound.io/v1beta1
+            kind: Principal
+            metadata:
+              name: {{ $name }}
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: principal
+            spec:
+              forProvider:
+                clientIdRef:
+                  name: {{ $name }}
+            {{- if and $principalId $storageId }}
+            ---
+            apiVersion: authorization.azure.m.upbound.io/v1beta1
+            kind: RoleAssignment
+            metadata:
+              name: {{ $name }}-blob-reader
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: blob-reader
+            spec:
+              forProvider:
+                scope: {{ $storageId }}
+                roleDefinitionName: Storage Blob Data Reader
+                principalId: {{ $principalId }}
+                principalType: ServicePrincipal
+            {{- end }}
+            {{- if and $principalId $vaultId }}
+            ---
+            apiVersion: authorization.azure.m.upbound.io/v1beta1
+            kind: RoleAssignment
+            metadata:
+              name: {{ $name }}-secrets-user
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: secrets-user
+            spec:
+              forProvider:
+                scope: {{ $vaultId }}
+                roleDefinitionName: Key Vault Secrets User
+                principalId: {{ $principalId }}
+                principalType: ServicePrincipal
+            {{- end }}
+            ---
+            apiVersion: platform.tim275.github.io/v1alpha1
+            kind: AppEnvironment
+            status:
+              clientId: {{ dig "app" "resource" "status" "atProvider" "clientId" "" $obs | quote }}
+              blobEndpoint: {{ dig "storage" "resource" "status" "atProvider" "primaryBlobEndpoint" "" $obs | quote }}
+              vaultUri: {{ dig "vault" "resource" "status" "atProvider" "vaultUri" "" $obs | quote }}
+    - step: ready
+      functionRef:
+        name: function-auto-ready

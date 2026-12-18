@@ -544,6 +544,87 @@ kind: ClusterRole
 metadata:
   labels:
     rbac.crossplane.io/aggregate-to-crossplane: "true"
+  name: crossplane:compose-azure
+rules:
+- apiGroups:
+  - storage.azure.m.upbound.io
+  resources:
+  - accounts
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+- apiGroups:
+  - keyvault.azure.m.upbound.io
+  resources:
+  - vaults
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+- apiGroups:
+  - authorization.azure.m.upbound.io
+  resources:
+  - roleassignments
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+- apiGroups:
+  - network.azure.m.upbound.io
+  resources:
+  - virtualnetworks
+  - subnets
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+- apiGroups:
+  - applications.azuread.m.upbound.io
+  resources:
+  - applications
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+- apiGroups:
+  - serviceprincipals.azuread.m.upbound.io
+  resources:
+  - principals
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    rbac.crossplane.io/aggregate-to-crossplane: "true"
   name: crossplane:compose-customer-namespace
 rules:
 - apiGroups:
@@ -1262,11 +1343,40 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
     argocd.argoproj.io/sync-wave: "5"
+  name: azure
+spec:
+  activate:
+  - accounts.storage.azure.m.upbound.io
+  - vaults.keyvault.azure.m.upbound.io
+  - roleassignments.authorization.azure.m.upbound.io
+  - virtualnetworks.network.azure.m.upbound.io
+  - subnets.network.azure.m.upbound.io
+  - applications.applications.azuread.m.upbound.io
+  - principals.serviceprincipals.azuread.m.upbound.io
+---
+apiVersion: apiextensions.crossplane.io/v1alpha1
+kind: ManagedResourceActivationPolicy
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/sync-wave: "5"
   name: keycloak
 spec:
   activate:
   - clients.openidclient.keycloak.m.crossplane.io
   - groups.group.keycloak.m.crossplane.io
+---
+apiVersion: apiextensions.crossplane.io/v1beta1
+data:
+  location: germanywestcentral
+  resourceGroup: rg-crossplane
+  tenantId: 6d571a30-4e8c-4a26-b9cf-86b1f9fff472
+kind: EnvironmentConfig
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/sync-wave: "5"
+  name: azure
 ---
 apiVersion: apiextensions.crossplane.io/v1beta1
 data:
@@ -1280,6 +1390,58 @@ metadata:
     argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
     argocd.argoproj.io/sync-wave: "5"
   name: customers
+---
+apiVersion: azure.m.upbound.io/v1beta1
+kind: ClusterProviderConfig
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/sync-wave: "6"
+  name: default
+spec:
+  credentials:
+    secretRef:
+      key: credentials
+      name: azure-provider-credentials
+      namespace: crossplane-system
+    source: Secret
+  storageUseAzureAD: true
+---
+apiVersion: azuread.m.upbound.io/v1beta1
+kind: ClusterProviderConfig
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/sync-wave: "6"
+  name: default
+spec:
+  credentials:
+    secretRef:
+      key: credentials
+      name: azure-provider-credentials
+      namespace: crossplane-system
+    source: Secret
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: azure-provider-credentials
+  namespace: crossplane-system
+spec:
+  dataFrom:
+  - extract:
+      key: platform/crossplane/azure-provider
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: openbao
+  target:
+    name: azure-provider-credentials
+    template:
+      data:
+        credentials: '{"clientId":"{{ .clientId }}","clientSecret":"{{ .clientSecret
+          }}","subscriptionId":"{{ .subscriptionId }}","tenantId":"{{ .tenantId }}"}'
+      engineVersion: v2
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
@@ -1372,6 +1534,78 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
     argocd.argoproj.io/sync-wave: "5"
+  name: crossplane-contrib-provider-family-azure
+spec:
+  package: xpkg.crossplane.io/crossplane-contrib/provider-family-azure:v3.0.0
+  runtimeConfigRef:
+    name: provider-azure
+---
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/sync-wave: "5"
+  name: provider-azure-authorization
+spec:
+  package: xpkg.crossplane.io/crossplane-contrib/provider-azure-authorization:v3.0.0
+  runtimeConfigRef:
+    name: provider-azure
+---
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/sync-wave: "5"
+  name: provider-azure-keyvault
+spec:
+  package: xpkg.crossplane.io/crossplane-contrib/provider-azure-keyvault:v3.0.0
+  runtimeConfigRef:
+    name: provider-azure
+---
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/sync-wave: "5"
+  name: provider-azure-network
+spec:
+  package: xpkg.crossplane.io/crossplane-contrib/provider-azure-network:v3.0.0
+  runtimeConfigRef:
+    name: provider-azure
+---
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/sync-wave: "5"
+  name: provider-azure-storage
+spec:
+  package: xpkg.crossplane.io/crossplane-contrib/provider-azure-storage:v3.0.0
+  runtimeConfigRef:
+    name: provider-azure
+---
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/sync-wave: "5"
+  name: provider-azuread
+spec:
+  package: xpkg.crossplane.io/crossplane-contrib/provider-azuread:v2.5.0
+  runtimeConfigRef:
+    name: provider-azure
+---
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/sync-wave: "5"
   name: provider-keycloak
 spec:
   package: xpkg.crossplane.io/crossplane-contrib/provider-keycloak:v3.3.1
@@ -1398,6 +1632,27 @@ spec:
               requests:
                 cpu: 10m
                 memory: 32Mi
+---
+apiVersion: pkg.crossplane.io/v1beta1
+kind: DeploymentRuntimeConfig
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+  name: provider-azure
+spec:
+  deploymentTemplate:
+    spec:
+      selector: {}
+      template:
+        spec:
+          containers:
+          - name: package-runtime
+            resources:
+              limits:
+                memory: 512Mi
+              requests:
+                cpu: 20m
+                memory: 192Mi
 ---
 apiVersion: pkg.crossplane.io/v1beta1
 kind: DeploymentRuntimeConfig
