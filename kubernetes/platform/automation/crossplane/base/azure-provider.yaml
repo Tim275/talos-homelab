@@ -1,0 +1,68 @@
+apiVersion: apiextensions.crossplane.io/v1alpha1
+kind: ManagedResourceActivationPolicy
+metadata:
+  name: azure
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  activate:
+    - accounts.storage.azure.m.upbound.io
+    - vaults.keyvault.azure.m.upbound.io
+    - roleassignments.authorization.azure.m.upbound.io
+    - virtualnetworks.network.azure.m.upbound.io
+    - subnets.network.azure.m.upbound.io
+    - applications.applications.azuread.m.upbound.io
+    - principals.serviceprincipals.azuread.m.upbound.io
+---
+apiVersion: azure.m.upbound.io/v1beta1
+kind: ClusterProviderConfig
+metadata:
+  name: default
+  annotations:
+    argocd.argoproj.io/sync-wave: "6"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  storageUseAzureAD: true
+  credentials:
+    source: Secret
+    secretRef:
+      name: azure-provider-credentials
+      namespace: crossplane-system
+      key: credentials
+---
+apiVersion: azuread.m.upbound.io/v1beta1
+kind: ClusterProviderConfig
+metadata:
+  name: default
+  annotations:
+    argocd.argoproj.io/sync-wave: "6"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  credentials:
+    source: Secret
+    secretRef:
+      name: azure-provider-credentials
+      namespace: crossplane-system
+      key: credentials
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: azure-provider-credentials
+  namespace: crossplane-system
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: openbao
+    kind: ClusterSecretStore
+  target:
+    name: azure-provider-credentials
+    template:
+      engineVersion: v2
+      data:
+        credentials: '{"clientId":"{{ .clientId }}","clientSecret":"{{ .clientSecret }}","subscriptionId":"{{ .subscriptionId }}","tenantId":"{{ .tenantId }}"}'
+  dataFrom:
+    - extract:
+        key: platform/crossplane/azure-provider
+#
