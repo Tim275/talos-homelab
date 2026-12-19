@@ -22,6 +22,9 @@ rules:
   - apiGroups: [""]
     resources: [namespaces]
     verbs: [get, create, delete]
+  - apiGroups: [""]
+    resources: [persistentvolumes]
+    verbs: [get, list, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -82,6 +85,7 @@ spec:
                   set -uo pipefail
                   TS=$(date +%Y%m%d-%H%M)
                   TEST_NS="dr-verify-${TS}"
+                  CLEANUP_ERR=0
                   RESTORE="dr-verify-${TS}"
 
                   echo "═══ DR-Verify-Run ${TS} ═══"
@@ -137,8 +141,8 @@ spec:
                     sleep 10
                   done
 
-                  kubectl delete restores.velero.io -n velero "$RESTORE" --ignore-not-found=true >/dev/null 2>&1
-                  kubectl delete ns "$TEST_NS" --ignore-not-found=true --wait=false >/dev/null 2>&1
+                  kubectl delete restores.velero.io -n velero "$RESTORE" --ignore-not-found=true --wait=false || CLEANUP_ERR=1
+                  kubectl delete ns "$TEST_NS" --ignore-not-found=true --wait=false || CLEANUP_ERR=1
 
                   DATA_NS="dr-verify-data-${TS}"
                   DATA_RESTORE="dr-verify-data-${TS}"
@@ -185,11 +189,20 @@ spec:
                       [ -n "$PVR_PHASE" ] && break
                     done
                     echo "→ Volume restore: restore=$DATA_PHASE volume=$PVR_PHASE bytes=${BYTES:-0}"
-                    kubectl delete restores.velero.io -n velero "$DATA_RESTORE" --ignore-not-found=true >/dev/null 2>&1
-                    kubectl delete ns "$DATA_NS" --ignore-not-found=true --wait=false >/dev/null 2>&1
+                    # velero restores the backed-up Retain policy onto the test volume
+                    PVS=$(kubectl get pv -o jsonpath="{range .items[?(@.spec.claimRef.namespace==\"$DATA_NS\")]}{.metadata.name}{\"\n\"}{end}") || CLEANUP_ERR=1
+                    for pv in $PVS; do
+                      kubectl patch pv "$pv" -p '{"spec":{"persistentVolumeReclaimPolicy":"Delete"}}' || CLEANUP_ERR=1
+                    done
+                    kubectl delete restores.velero.io -n velero "$DATA_RESTORE" --ignore-not-found=true --wait=false || CLEANUP_ERR=1
+                    kubectl delete ns "$DATA_NS" --ignore-not-found=true --wait=false || CLEANUP_ERR=1
                   fi
                   if [ "$DATA_PHASE" != "Completed" ] || [ "$PVR_PHASE" != "Completed" ] || [ "${BYTES:-0}" -le 0 ]; then
                     ERROR_REASON="volume restore: restore=$DATA_PHASE volume=$PVR_PHASE bytes=${BYTES:-0}"
+                    PHASE="Failed"
+                  fi
+                  if [ "$CLEANUP_ERR" -ne 0 ]; then
+                    ERROR_REASON="${ERROR_REASON:+$ERROR_REASON; }cleanup failed"
                     PHASE="Failed"
                   fi
 
