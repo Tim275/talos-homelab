@@ -1,5 +1,5 @@
 #!/bin/sh
-# ohne "apply" ein Server-Trockenlauf
+# dry run without "apply"
 set -eu
 d=--dry-run=server
 [ "${1:-}" = apply ] && d=

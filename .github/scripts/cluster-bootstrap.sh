@@ -1,10 +1,10 @@
 #!/bin/sh
-# ohne "apply" ein Server-Trockenlauf
+# dry run without "apply"
 set -eu
 d=--dry-run=server
 [ "${1:-}" = apply ] && d=
 "$(dirname "$0")/bootstrap-secrets.sh" "$@"
-# nur auf leerem Cluster, danach verwaltet Argo CD sich selbst
+# empty cluster only
 if [ -z "$(kubectl -n argocd get deploy argocd-server -o name --ignore-not-found)" ]; then
   kustomize build --enable-helm kubernetes/argocd/bootstrap/argocd | kubectl apply --server-side ${d:+"$d"} -f -
   [ -n "$d" ] || kubectl -n argocd rollout status deploy/argocd-server --timeout=300s
