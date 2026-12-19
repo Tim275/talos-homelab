@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# "<hash> <count>" of what a plan changes; arrays sorted, APIs reorder lists
+# "<hash> <count>" of a plan
 set -euo pipefail
 
 f=$(mktemp)

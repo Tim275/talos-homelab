@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Befristetes Schreibrecht vergeben, Kyverno loescht die Bindung nach Ablauf
+# temporary write access, Kyverno deletes the binding on expiry
 set -euo pipefail
 usage() { echo "elevate.sh <nutzer|gruppe> <edit|admin|cluster-admin> <namespace|cluster> [--group] [--ttl 2h] [--reason text]" >&2; exit 1; }
 [ $# -ge 3 ] || usage

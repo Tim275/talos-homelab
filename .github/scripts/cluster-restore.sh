@@ -1,5 +1,5 @@
 #!/bin/sh
-# nach cluster-bootstrap; ohne "apply" ein Trockenlauf, BEFORE=<UTC-Zeit> waehlt aeltere Backups
+# after cluster-bootstrap, dry run without "apply", BEFORE=<utc> picks older backups
 set -eu
 d=--dry-run=server
 [ "${1:-}" = apply ] && d=
@@ -70,7 +70,7 @@ else
         bao status -format=json | grep -q "sealed.: false"
         bao status -format=json | grep cluster_id | grep -qv "'"$old"'"
         [ "$(bao operator raft list-peers -format=json | grep -c "voter.: true")" = "'"$voters"'" ]'
-    # Resume prueft ueber openbao-0, Standbys sehen den Restore erst nach dem Neustart
+    # standbys only see the restore after a restart
     i=0
     until [ "$(active)" = openbao-0 ]; do
       i=$((i + 1))

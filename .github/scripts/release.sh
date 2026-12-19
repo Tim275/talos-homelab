@@ -1,5 +1,5 @@
 #!/bin/sh
-# STAGE=staging taggt main als naechsten Kandidaten, STAGE=prod den neuesten Kandidaten als Release; ohne "apply" ein Trockenlauf
+# STAGE=staging|prod, dry run without "apply"
 set -eu
 apply=
 [ "${1:-}" = apply ] && apply=1

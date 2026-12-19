@@ -9,7 +9,6 @@ if [ "$ACTION" = create ] || [ "$ACTION" = invite ]; then
   echo "$ADDRESS" | LC_ALL=C grep -Eq '^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$' || { echo "address invalid: $ADDRESS"; exit 1; }
 fi
 SERVICES=$(printf '%s' "${SERVICES:-}" | tr '[:upper:],' '[:lower:] ' | xargs -n1 | sort -u)
-# the address never appears in the workflow file or its env, so the log cannot print it
 EMAIL=$(jq -r '.inputs.email // ""' "$GITHUB_EVENT_PATH" | tr '[:upper:]' '[:lower:]')
 [ -z "$EMAIL" ] || echo "::add-mask::$EMAIL"
 

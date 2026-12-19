@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# addresses a plan deletes or replaces; files are re-created from source
+# addresses a plan deletes or replaces
 set -euo pipefail
 
 tofu show -json "${1:-tfplan}" | jq -r '
