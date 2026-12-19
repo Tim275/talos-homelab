@@ -1,0 +1,57 @@
+rule_files:
+  - .rules.generated.yaml
+evaluation_interval: 1m
+tests:
+  # absent() liefert keine Labels
+  - interval: 1m
+    input_series:
+      - series: 'up{job="other"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: LokiDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: observability
+            exp_annotations:
+              dashboard_url: "/d/loki-stack"
+              summary: "Loki (no target) down"
+              description: "Log store unreachable >10min — log ingestion/query unavailable (metrics-alerting unaffected)."
+              action: "kubectl -n monitoring get pod -l app.kubernetes.io/name=loki + logs; check its object-store (Ceph-RGW) backend."
+  - interval: 1m
+    input_series:
+      - series: 'up{job="monitoring/loki", instance="loki-0"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: LokiDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: observability
+              job: monitoring/loki
+              instance: loki-0
+            exp_annotations:
+              dashboard_url: "/d/loki-stack"
+              summary: "Loki monitoring/loki down"
+              description: "Log store unreachable >10min — log ingestion/query unavailable (metrics-alerting unaffected)."
+              action: "kubectl -n monitoring get pod -l app.kubernetes.io/name=loki + logs; check its object-store (Ceph-RGW) backend."
+  # kein Backup-Versuch: die Summe hat kein schedule-Label
+  - interval: 1h
+    input_series:
+      - series: 'velero_backup_attempt_total{schedule="daily-cluster"}'
+        values: '5x60'
+    alert_rule_test:
+      - eval_time: 30h
+        alertname: VeleroNoRecentBackup
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: backup
+            exp_annotations:
+              runbook_url: "https://github.com/Tim275/talos-homelab/blob/main/docs/runbooks/storage.md#veleronorecentbackup"
+              dashboard_url: "/d/velero-overview"
+              summary: "Kein Velero-Backup-Versuch seit 26 h"
+              description: "RPO überschritten: tier0 nach 13 h (zwei 6-h-Läufe), sonst 24 h. PartiallyFailed zählt nicht als Erfolg."
+              action: "velero backup get ; velero backup logs <name> ; check RGW bucket quota + creds"
