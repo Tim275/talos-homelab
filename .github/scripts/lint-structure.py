@@ -21,6 +21,7 @@ Checks:
 - no source file sets Argo CD tracking labels or annotations, Argo CD writes them
 - production follows the highest release tag (>=1.0.0) and staging the highest candidate (>=1.0.0-0); the bootstrap apps in PINS_ON_MAIN and the ApplicationSets in FOLLOW_MAIN follow main
 - only the AppProjects in ARGOCD_NAMESPACE_PROJECTS may deploy into the argocd namespace
+- a Prometheus or Alertmanager object in base/ names its own service, the operated one belongs to the chart
 """
 import re
 import sys
@@ -48,6 +49,7 @@ FOLLOW_MAIN = {"tenants"}
 PINS_ON_MAIN = {"root", "applicationsets"}
 RELEASE = {"prod": re.compile(r"^>=1\.0\.0$"), "staging": re.compile(r"^>=1\.0\.0-0$")}
 ARGOCD_NAMESPACE_PROJECTS = {"argocd", "default"}
+OPERATED = {"Prometheus", "Alertmanager"}
 RENDER_TOOL_PINS = {
     "mise.toml": r'^{tool} = "([\d.]+)"',
     "renovate.json": r'"{tool}": \{{ "version": "([\d.]+)"',
@@ -331,6 +333,11 @@ def main(path: str) -> int:
                     continue
                 if rx.search(code):
                     err(f"{f.relative_to(repo)},line={i}", f"{what} in {'components' if 'components' in f.relative_to(root).parts else 'base'}, move it to the overlays")
+
+    for f in sorted(root.rglob("base/*.yaml")):
+        for d in [] if skip(f.relative_to(root)) else load(f):
+            if d.get("kind") in OPERATED and str(d.get("apiVersion")).startswith("monitoring.coreos.com/") and not (d.get("spec") or {}).get("serviceName"):
+                err(f.relative_to(repo), f"{d['kind']} {d['metadata']['name']} has no serviceName, it would share the operated service of the chart")
 
     for f in sorted(root.rglob("*.yaml")):
         if skip(f.relative_to(root)):
