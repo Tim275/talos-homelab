@@ -19,7 +19,7 @@ Checks:
 - a SecurityPolicy and the secret it references live in the same component
 - a kustomization carries no inline patch, every patch is its own file
 - no source file sets Argo CD tracking labels or annotations, Argo CD writes them
-- production follows the highest release tag (>=1.0.0) and staging the highest candidate (>=1.0.0-0); the bootstrap apps in PINS_ON_MAIN and the ApplicationSets in FOLLOW_MAIN follow main
+- production follows the highest release tag (>=1.0.0) and staging the highest candidate (>=1.0.0-0); the bootstrap apps in PINS_ON_MAIN and the ApplicationSets in FOLLOW_MAIN follow main, those in FOLLOW_PR the pull request commit
 - only the AppProjects in ARGOCD_NAMESPACE_PROJECTS may deploy into the argocd namespace
 - a Prometheus or Alertmanager object in base/ names its own service, the operated one belongs to the chart
 """
@@ -46,6 +46,7 @@ STAGING_ONLY = {"local-path": "block storage instead of rook-ceph"}
 SKIP_DIRS = {"charts", "rendered"}
 HOMELAB = "https://github.com/Tim275/talos-homelab"
 FOLLOW_MAIN = {"tenants"}
+FOLLOW_PR = {"previews"}
 PINS_ON_MAIN = {"root", "applicationsets"}
 RELEASE = {"prod": re.compile(r"^>=1\.0\.0$"), "staging": re.compile(r"^>=1\.0\.0-0$")}
 ARGOCD_NAMESPACE_PROJECTS = {"argocd", "default"}
@@ -123,7 +124,7 @@ def rows(root: Path):
             for doc in load(f):
                 if doc.get("kind") != "ApplicationSet":
                     continue
-                for e in doc["spec"]["generators"][0]["matrix"]["generators"][1]["list"]["elements"]:
+                for e in doc["spec"]["generators"][0]["matrix"]["generators"][1].get("list", {}).get("elements", []):
                     yield f, env, e, False
 
 
@@ -401,7 +402,7 @@ def main(path: str) -> int:
             elif not pattern.match(r):
                 err(sources.relative_to(repo), f"bootstrap app {name} in {env} must follow {want} ({pattern.pattern})")
         for f in sorted((argocd / "applicationsets" / env).glob("*.yaml")):
-            if f.name == "kustomization.yaml" or f.stem in FOLLOW_MAIN:
+            if f.name == "kustomization.yaml" or f.stem in FOLLOW_MAIN | FOLLOW_PR:
                 continue
             if not any(pattern.match(rev(d, "spec", "template", "spec", "source")) for d in load(f)):
                 err(f.relative_to(repo), f"{env} must follow {want}, set template.spec.source.targetRevision ({pattern.pattern})")
