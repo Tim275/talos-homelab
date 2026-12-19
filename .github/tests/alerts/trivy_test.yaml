@@ -2,11 +2,11 @@ rule_files:
   - .rules.generated.yaml
 evaluation_interval: 1m
 tests:
-  # rescan gap of 40 min must not resolve the alert, a fixed image resolves after 6 h
-  - interval: 5m
+  # new image fires, the same count a day later is quiet, a higher count fires again
+  - interval: 1h
     input_series:
       - series: 'trivy_image_vulnerabilities{severity="Critical",namespace="demo",image_repository="demo/app"}'
-        values: '3x12 _x8 3x12'
+        values: '3x30 5x15'
     alert_rule_test:
       - eval_time: 90m
         alertname: TrivyCriticalCVEFound
@@ -17,10 +17,22 @@ tests:
               namespace: demo
               image_repository: demo/app
             exp_annotations:
-              summary: "3 kritische CVEs in demo/app"
-              description: "Nur behebbare CVEs (ignoreUnfixed). Ein Update existiert also."
+              summary: "3 kritische CVEs in demo/app, mehr als vor einem Tag"
+              description: "Meldet nur neue Funde, den Bestand zeigt das Trivy-Dashboard. Nur behebbare CVEs (ignoreUnfixed)."
               action: "kubectl get vulnerabilityreports -n demo — dann das image bumpen."
-      - eval_time: 9h
+      - eval_time: 30h
         alertname: TrivyCriticalCVEFound
         exp_alerts: []
+      - eval_time: 32h
+        alertname: TrivyCriticalCVEFound
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: compliance
+              namespace: demo
+              image_repository: demo/app
+            exp_annotations:
+              summary: "5 kritische CVEs in demo/app, mehr als vor einem Tag"
+              description: "Meldet nur neue Funde, den Bestand zeigt das Trivy-Dashboard. Nur behebbare CVEs (ignoreUnfixed)."
+              action: "kubectl get vulnerabilityreports -n demo — dann das image bumpen."
 #
