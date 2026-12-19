@@ -10,9 +10,11 @@ if [ "$ACTION" = create ]; then
   ! echo "$ADDRESS" | LC_ALL=C grep -Eq '^[a-z]{1,5}[0-9]{2,12}$' || { echo "address must be a name, not a customer number"; exit 1; }
 fi
 SERVICES=$(printf '%s' "${SERVICES:-}" | tr '[:upper:],' '[:lower:] ' | xargs -n1 | sort -u)
-version=$(sed -n 's|.*/platform-api:\(v[0-9.]*\)@.*|\1|p' kubernetes/platform/automation/crossplane/overlays/prod/configuration.yaml)
-definition=$(curl -fsSL "https://raw.githubusercontent.com/Tim275/platform-api/${version:?package version not found}/apis/customer/definition.yaml")
-allowed=$(printf '%s\n' "$definition" | yq '.spec.versions[0].schema.openAPIV3Schema.properties.spec.properties.services.items.enum[]')
+digest=$(sed -n 's|.*/platform-api:[^@]*@\(sha256:[0-9a-f]*\).*|\1|p' kubernetes/platform/automation/crossplane/overlays/prod/configuration.yaml)
+repo=tim275/platform-api
+token=$(curl -fsS "https://ghcr.io/token?scope=repository:$repo:pull" | yq '.token')
+layer=$(curl -fsS -H "Authorization: Bearer $token" -H 'Accept: application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json' "https://ghcr.io/v2/$repo/manifests/${digest:?package digest not found}" | yq '.layers[] | select(.annotations."io.crossplane.xpkg" == "base") | .digest')
+allowed=$(curl -fsSL -H "Authorization: Bearer $token" "https://ghcr.io/v2/$repo/blobs/$layer" | tar -xzO package.yaml | yq 'select(.spec.names.kind == "Customer") | .spec.versions[0].schema.openAPIV3Schema.properties.spec.properties.services.items.enum[]')
 hint="allowed: $(printf '%s' "$allowed" | tr '\n' ' ')"
 
 environments='staging prod'
