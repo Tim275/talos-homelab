@@ -10,14 +10,19 @@ spec:
       interval: 5m
       rules:
         - alert: TrivyCriticalCVEFound
-          expr: max by (namespace, image_repository) (max_over_time(trivy_image_vulnerabilities{severity="Critical"}[6h])) > 0
+          expr: |
+            max by (namespace, image_repository) (max_over_time(trivy_image_vulnerabilities{severity="Critical"}[6h]))
+              > (
+                max by (namespace, image_repository) (max_over_time(trivy_image_vulnerabilities{severity="Critical"}[6h] offset 1d))
+                or max by (namespace, image_repository) (max_over_time(trivy_image_vulnerabilities{severity="Critical"}[6h])) * 0
+              )
           for: 30m
           labels:
             severity: warning
             component: compliance
           annotations:
-            summary: "{{ $value }} kritische CVEs in {{ $labels.image_repository }}"
-            description: "Nur behebbare CVEs (ignoreUnfixed). Ein Update existiert also."
+            summary: "{{ $value }} kritische CVEs in {{ $labels.image_repository }}, mehr als vor einem Tag"
+            description: "Meldet nur neue Funde, den Bestand zeigt das Trivy-Dashboard. Nur behebbare CVEs (ignoreUnfixed)."
             action: "kubectl get vulnerabilityreports -n {{ $labels.namespace }} — dann das image bumpen."
         - alert: TrivyScannerSilent
           expr: absent(trivy_image_vulnerabilities)
