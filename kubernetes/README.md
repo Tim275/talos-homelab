@@ -22,7 +22,7 @@ Same steps, with `-k kubernetes/argocd/projects` and `-k kubernetes/argocd/boots
 The `clusters` app (synced by root) labels the in-cluster secret with its environment, the ApplicationSets deploy `overlays/<environment>`.
 
 ```bash
-kubectl -n argocd get applications -l environment=staging
+kubectl -n argocd get apps -l environment=staging
 ```
 
 ## Apps and tenants

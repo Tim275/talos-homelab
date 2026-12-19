@@ -70,7 +70,7 @@ Die Zahl der ArgoCD-Apps ist in 30 min um mehr als 20 % gefallen. ApplicationSet
 
 ```bash
 kubectl -n argocd get applicationsets
-kubectl -n argocd get applications --no-headers | wc -l
+kubectl -n argocd get apps --no-headers | wc -l
 kubectl -n argocd logs deploy/argocd-applicationset-controller --tail 100 | grep -iE "delet|error"
 git log --oneline -10 -- kubernetes/argocd/applicationsets/
 ```

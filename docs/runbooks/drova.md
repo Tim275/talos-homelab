@@ -16,7 +16,7 @@ Mehr als 7,2 % der Anfragen eines Dienstes schlagen fehl (HTTP 5xx bzw. gRPC nic
 kubectl -n drova get pods -o wide | grep -v Running
 kubectl -n drova logs deploy/<dienst> --since=15m | grep -iE "error|panic" | tail -30
 kubectl -n drova describe rollout api-gateway | tail -30
-kubectl -n argocd get application drova-prod
+kubectl -n argocd get app drova-prod
 ```
 
 - Kurz nach einem Deploy → in `drova-gitops` zurückrollen (Revert), dann `drova-prod` manuell syncen.
