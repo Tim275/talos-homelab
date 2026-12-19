@@ -10,4 +10,4 @@ if [ -z "$(kubectl -n argocd get deploy argocd-server -o name --ignore-not-found
   [ -n "$d" ] || kubectl -n argocd rollout status deploy/argocd-server --timeout=300s
 fi
 kubectl apply --server-side --force-conflicts ${d:+"$d"} -k kubernetes/argocd/bootstrap
-kubectl -n argocd get application root
+kubectl -n argocd get applications.argoproj.io root

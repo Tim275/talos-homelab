@@ -59,7 +59,7 @@ Die Edge verbrennt ihr Fehlerbudget 14,4× so schnell wie erlaubt, das Monatsbud
 topk(5, sum by (envoy_cluster_name) (rate(envoy_cluster_upstream_rq_xx{envoy_response_code_class="5"}[5m])))
 ```
 ```bash
-kubectl -n argocd get applications | grep -v "Synced.*Healthy"
+kubectl -n argocd get apps | grep -v "Synced.*Healthy"
 ```
 
 - Ein Upstream dominiert → dessen Pods und letzten Deploy prüfen.
