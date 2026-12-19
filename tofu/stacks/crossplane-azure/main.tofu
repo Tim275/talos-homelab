@@ -32,7 +32,6 @@ resource "azuread_service_principal" "crossplane" {
   owners    = [data.azuread_client_config.current.object_id]
 }
 
-# admin consent: only apps it owns itself
 resource "azuread_app_role_assignment" "graph" {
   app_role_id         = data.azuread_service_principal.msgraph.app_role_ids["Application.ReadWrite.OwnedBy"]
   principal_object_id = azuread_service_principal.crossplane.object_id
@@ -56,7 +55,6 @@ locals {
   assignable_role_ids = join(", ", [for r in data.azurerm_role_definition.assignable : r.role_definition_id])
 }
 
-# may only grant or remove the roles in var.assignable_roles
 resource "azurerm_role_assignment" "rbac_admin" {
   scope                = azurerm_resource_group.crossplane.id
   role_definition_name = "Role Based Access Control Administrator"
