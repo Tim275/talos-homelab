@@ -36,7 +36,7 @@ def iter_prometheus_rules(root: Path):
             continue
         try:
             with path.open() as f:
-                docs = list(yaml.safe_load_all(f))
+                docs = list(yaml.load_all(f, Loader=yaml.CSafeLoader))
         except yaml.YAMLError:
             continue
         for doc in docs:

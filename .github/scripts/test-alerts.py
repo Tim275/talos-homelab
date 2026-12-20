@@ -23,7 +23,7 @@ def extract_rules(root: Path) -> int:
         if "/charts/" in str(path):
             continue
         try:
-            docs = list(yaml.safe_load_all(path.open()))
+            docs = list(yaml.load_all(path.open(), Loader=yaml.CSafeLoader))
         except yaml.YAMLError:
             continue
         for doc in docs:

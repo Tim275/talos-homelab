@@ -45,7 +45,7 @@ def merge(a, b):
 
 def load(path: Path) -> list:
     try:
-        return list(yaml.safe_load_all(path.read_text()))
+        return list(yaml.load_all(path.read_text(), Loader=yaml.CSafeLoader))
     except yaml.YAMLError as exc:
         print(f"FAIL {path}: kein gueltiges YAML: {exc}")
         sys.exit(1)
