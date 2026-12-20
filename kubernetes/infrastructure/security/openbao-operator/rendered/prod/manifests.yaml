@@ -6595,12 +6595,13 @@ spec:
                         type: string
                       retry:
                         description: |-
-                          Retry requests a retry of the current failed rolling upgrade when changed
-                          to a new non-empty value.
+                          Retry requests another attempt at a failed rolling upgrade.
+                          For an older attempt without an execution ID, a new value also permits
+                          deletion of a matching step-down Job without checking its creation time.
+                          During a target change or completion, the request only authorizes cleanup.
 
-                          The operator compares this value against status.upgradeRequests.lastHandledRetry
-                          and acts only when the value changes. Recommended value is an RFC3339
-                          timestamp string.
+                          Use a non-empty value that differs from status.upgradeRequests.lastHandledRetry,
+                          such as an RFC3339 timestamp.
                         minLength: 1
                         type: string
                       rollback:
@@ -7191,8 +7192,11 @@ spec:
                       cluster.
                     type: string
                   greenImage:
-                    description: GreenImage is the image selected for the in-flight
-                      target.
+                    description: |-
+                      GreenImage records the Green target image or the verified tag for a
+                      version spelling change. In Idle, Status accepts the new spelling
+                      only if spec.image and spec.version still match GreenImage and
+                      GreenVersion.
                     type: string
                   greenReplicas:
                     description: GreenReplicas is the replica count selected for the
@@ -7205,8 +7209,12 @@ spec:
                       (if upgrade in progress).
                     type: string
                   greenVersion:
-                    description: GreenVersion is the version selected for the in-flight
-                      target.
+                    description: |-
+                      GreenVersion records the Green target version or a verified change
+                      to the spelling of the running version. After promotion, it remains
+                      set in Idle until status.currentVersion records the promoted version.
+                      In Idle with GreenImage set, AdminOps clears both fields after Status
+                      accepts the spelling or the request changes.
                     type: string
                   jobFailureCount:
                     description: |-
@@ -7576,6 +7584,12 @@ spec:
                   When non-nil, an upgrade is in progress and the UpgradeManager is orchestrating
                   the pod-by-pod rolling update with leader step-down.
                 properties:
+                  completedAt:
+                    description: |-
+                      CompletedAt records when the target workload passed the final rollout checks.
+                      AdminOps retains this checkpoint until the status controller publishes the target version.
+                    format: date-time
+                    type: string
                   completedPods:
                     description: CompletedPods lists ordinals of pods that have been
                       successfully upgraded.
@@ -7619,6 +7633,11 @@ spec:
                     description: LastStepDownTime records when the last leader step-down
                       was performed.
                     format: date-time
+                    type: string
+                  preUpgradeSnapshotJobName:
+                    description: |-
+                      PreUpgradeSnapshotJobName identifies the successful snapshot Job for this
+                      rolling upgrade. The controller can resume after Kubernetes removes the Job.
                     type: string
                   startedAt:
                     description: StartedAt is when the upgrade began.
@@ -8888,7 +8907,10 @@ spec:
               image:
                 description: |-
                   Image is the container image to use for restore operations.
-                  Defaults to the same image used for backup operations if not specified.
+                  If omitted, the restore uses the target cluster's spec.backup.image when set.
+                  Otherwise, it uses the operator's configured backup executor image.
+                  For S3 restores that use a static OpenBao token, the selected image must match
+                  the operator's configured backup executor image. The controller checks this before creating the Job.
                   If the target OpenBaoCluster has image verification enabled, the operator will verify this image and pin the restore Job to the verified digest.
                 minLength: 1
                 type: string
@@ -9834,8 +9856,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-controller
   namespace: openbao-operator-system
 ---
@@ -9847,8 +9869,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-controller-token
   namespace: openbao-operator-system
 rules:
@@ -9868,8 +9890,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-leader-election
   namespace: openbao-operator-system
 rules:
@@ -9907,8 +9929,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: metrics-reader
 rules:
 - nonResourceURLs:
@@ -9924,8 +9946,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-controller-openbaocluster
 rules:
 - apiGroups:
@@ -9965,8 +9987,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-controller-openbaorestore
 rules:
 - apiGroups:
@@ -9985,8 +10007,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-metrics-auth
 rules:
 - apiGroups:
@@ -10009,8 +10031,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbaocluster-admin
 rules:
 - apiGroups:
@@ -10033,8 +10055,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbaocluster-cloud-identity
 rules:
 - apiGroups:
@@ -10052,8 +10074,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbaocluster-editor
 rules:
 - apiGroups:
@@ -10082,8 +10104,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbaocluster-helper-image
 rules:
 - apiGroups:
@@ -10102,8 +10124,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbaocluster-image-trust-roots
 rules:
 - apiGroups:
@@ -10121,8 +10143,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbaocluster-network-publication
 rules:
 - apiGroups:
@@ -10140,8 +10162,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbaocluster-restore
 rules:
 - apiGroups:
@@ -10159,8 +10181,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbaocluster-viewer
 rules:
 - apiGroups:
@@ -10185,8 +10207,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
     rbac.authorization.k8s.io/aggregate-to-admin: "true"
     rbac.authorization.k8s.io/aggregate-to-edit: "true"
   name: openbao-operator-openbaotenant-editor
@@ -10218,8 +10240,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-single-tenant
 rules:
 - apiGroups:
@@ -10246,6 +10268,12 @@ rules:
   - usecloudidentities
   - usecustomexecutables
   - useimagetrustroots
+- apiGroups:
+  - admission.kubebao.org
+  resources:
+  - podregistrations
+  verbs:
+  - register-pod
 - apiGroups:
   - kubebao.org
   resources:
@@ -10443,8 +10471,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-controller-leader-election
   namespace: openbao-operator-system
 roleRef:
@@ -10464,8 +10492,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-controller-token
   namespace: openbao-operator-system
 roleRef:
@@ -10485,8 +10513,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-single-tenant
   namespace: openbao
 roleRef:
@@ -10506,8 +10534,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-controller-metrics-auth
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -10526,8 +10554,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-controller-openbaocluster
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -10546,8 +10574,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-controller-openbaorestore
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -10565,8 +10593,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-metrics-reader
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -10585,8 +10613,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-controller-metrics
   namespace: openbao-operator-system
 spec:
@@ -10607,8 +10635,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-controller
   namespace: openbao-operator-system
 spec:
@@ -10663,10 +10691,10 @@ spec:
         - name: OPENBAO_TENANT_NAMESPACE_POD_SECURITY_LABELS_MODE
           value: enforce
         - name: OPERATOR_VERSION
-          value: 0.7.0
+          value: 0.7.1
         - name: OPENBAO_JWT_AUDIENCE
           value: openbao-internal
-        image: ghcr.io/kubebao/openbao-operator:0.7.0
+        image: ghcr.io/kubebao/openbao-operator:0.7.1
         imagePullPolicy: IfNotPresent
         livenessProbe:
           httpGet:
@@ -10747,8 +10775,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-enforce-managed-image-digests
 spec:
   failurePolicy: Fail
@@ -10804,8 +10832,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-lock-controller-statefulset-mutations
 spec:
   failurePolicy: Fail
@@ -10926,13 +10954,13 @@ apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
   annotations:
-    openbao.org/admission-policy-fingerprint: sha256:66b5891df015eb6070db2b1a160f753d96f946f3f52bd23195cbc9a89eb8100e
+    openbao.org/admission-policy-fingerprint: sha256:81233d663a93d44c9636cf2680a59b4ff17650f7c1af0d82013d2a5f07fbbddc
   labels:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-lock-managed-resource-mutations
 spec:
   failurePolicy: Fail
@@ -10954,6 +10982,14 @@ spec:
       - pods
       - endpoints
       - persistentvolumeclaims
+    - apiGroups:
+      - ""
+      apiVersions:
+      - v1
+      operations:
+      - UPDATE
+      resources:
+      - pods/ephemeralcontainers
     - apiGroups:
       - discovery.k8s.io
       apiVersions:
@@ -11253,17 +11289,38 @@ spec:
   - expression: request.userInfo.username.startsWith("system:node:")
     name: is_kubelet_node
   - expression: |-
-      object != null && has(object.metadata) && has(object.metadata.labels) && ("openbao.org/cluster" in object.metadata.labels) ?
-        object.metadata.labels["openbao.org/cluster"] :
-        (object != null && has(object.metadata) && has(object.metadata.labels) && ("app.kubernetes.io/instance" in object.metadata.labels) ?
-          object.metadata.labels["app.kubernetes.io/instance"] : "")
+      oldObject != null && has(oldObject.metadata.labels) && "openbao.org/cluster" in oldObject.metadata.labels ?
+        oldObject.metadata.labels["openbao.org/cluster"] :
+        (oldObject != null && has(oldObject.metadata.labels) && "app.kubernetes.io/instance" in oldObject.metadata.labels ?
+          oldObject.metadata.labels["app.kubernetes.io/instance"] : "")
     name: pod_cluster_name
+  - expression: variables.is_pod_request && request.operation == "UPDATE" && (!has(request.subResource)
+      || request.subResource == "")
+    name: pod_update
+  - expression: '"system:serviceaccount:" + request.namespace + ":"'
+    name: serviceaccount_prefix
   - expression: |-
-      variables.pod_cluster_name != "" && request.userInfo.username ==
-        ("system:serviceaccount:" + request.namespace + ":" + variables.pod_cluster_name + "-serviceaccount")
+      variables.pod_update && request.userInfo.username.startsWith(variables.serviceaccount_prefix) ?
+        request.userInfo.username.substring(variables.serviceaccount_prefix.size()) : ""
+    name: workload_principal_name
+  - expression: |-
+      variables.workload_principal_name != "" && !variables.is_operator_controller && !variables.is_operator_provisioner && authorizer.group("admission.kubebao.org").resource("podregistrations").namespace(request.namespace).
+        name(variables.workload_principal_name).check("register-pod").allowed() &&
+      !authorizer.group("rbac.authorization.k8s.io").resource("roles").namespace(request.namespace).
+        check("escalate").allowed()
+    name: is_registration_principal
+  - expression: variables.pod_cluster_name != "" && variables.workload_principal_name
+      != "" && oldObject.spec.serviceAccountName == variables.workload_principal_name
+      && (variables.is_registration_principal || variables.workload_principal_name
+      == variables.pod_cluster_name + "-serviceaccount")
     name: is_cluster_serviceaccount
   - expression: |-
-      variables.is_pod_request && request.operation == "UPDATE" && variables.is_cluster_serviceaccount && object.spec == oldObject.spec && (has(object.metadata.annotations) == has(oldObject.metadata.annotations) &&
+      variables.pod_update && variables.is_managed && variables.is_cluster_serviceaccount && has(request.userInfo.extra) && "authentication.kubernetes.io/pod-uid" in request.userInfo.extra && request.userInfo.extra["authentication.kubernetes.io/pod-uid"] == [oldObject.metadata.uid] && has(oldObject.metadata.ownerReferences) && oldObject.metadata.ownerReferences.exists(ref,
+        ref.apiVersion == "apps/v1" && ref.kind == "StatefulSet" && ref.uid != "" &&
+        has(ref.controller) && ref.controller &&
+        (ref.name == variables.pod_cluster_name || ref.name.startsWith(variables.pod_cluster_name + "-")) &&
+        oldObject.metadata.name.startsWith(ref.name + "-")) &&
+      object.spec == oldObject.spec && (has(object.metadata.annotations) == has(oldObject.metadata.annotations) &&
         (!has(object.metadata.annotations) || object.metadata.annotations == oldObject.metadata.annotations)) &&
       (has(object.metadata.ownerReferences) == has(oldObject.metadata.ownerReferences) &&
         (!has(object.metadata.ownerReferences) || object.metadata.ownerReferences == oldObject.metadata.ownerReferences)) &&
@@ -11459,8 +11516,10 @@ spec:
         k in variables.pod_metadata_sync_annotation_keys ||
         (k in variables.pod_old_annotations && variables.pod_old_annotations[k] == v))
     name: is_pod_metadata_sync_update
+  - expression: variables.is_pod_request && request.operation in ["UPDATE", "DELETE"]
+    name: is_existing_pod
   - expression: |-
-      request.operation == "DELETE" ?
+      request.operation == "DELETE" || variables.is_existing_pod ?
         (oldObject != null &&
           has(oldObject.metadata) &&
           has(oldObject.metadata.annotations) &&
@@ -11495,7 +11554,12 @@ spec:
             variables.maintenance_old_labels["app.kubernetes.io/instance"] : ""))
     name: maintenance_cluster_name
   - expression: |-
-      variables.maintenance_enabled && request.namespace != "" && variables.maintenance_cluster_name != "" && authorizer.group("kubebao.org").
+      variables.maintenance_enabled && (!variables.is_existing_pod ||
+        (oldObject != null && has(oldObject.metadata.ownerReferences) &&
+          oldObject.metadata.ownerReferences.exists(ref,
+            ref.apiVersion == "apps/v1" && ref.kind == "StatefulSet" &&
+            ref.name != "" && ref.uid != "" && has(ref.controller) && ref.controller))) &&
+      request.namespace != "" && variables.maintenance_cluster_name != "" && authorizer.group("kubebao.org").
         resource("openbaoclusters").
         namespace(request.namespace).
         name(variables.maintenance_cluster_name).
@@ -11522,13 +11586,49 @@ apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
   annotations:
-    openbao.org/admission-policy-fingerprint: sha256:32757599498b99d53ca868f87cfe2b359ee7324b148cd3906a2f90379cc3c8e7
+    openbao.org/admission-policy-fingerprint: sha256:384bb6c886d8223bea445102ad791d302d08c342befd8f55d37b0c8ddb5b2c62
   labels:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
+  name: openbao-operator-openbao-lock-managed-statefulset-scale
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - apps
+      apiVersions:
+      - v1
+      operations:
+      - UPDATE
+      resources:
+      - statefulsets/scale
+  validations:
+  - expression: |-
+      !(variables.selector.matches("(^|,)app[.]kubernetes[.]io/name=openbao(,|$)") &&
+        variables.selector.matches("(^|,)app[.]kubernetes[.]io/managed-by=openbao-operator(,|$)") &&
+        variables.selector.matches("(^|,)openbao[.]org/cluster=[^,]+(,|$)"))
+    message: Direct scaling of OpenBao-managed StatefulSets is prohibited. Change
+      replicas on the parent OpenBaoCluster instead.
+  variables:
+  - expression: 'has(oldObject.status) && has(oldObject.status.selector) ? oldObject.status.selector
+      : ""'
+    name: selector
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  annotations:
+    openbao.org/admission-policy-fingerprint: sha256:29d0dff1c8c2341c1b1c34055b553c30d50f90654507248391f522548b452ce7
+  labels:
+    app.kubernetes.io/instance: openbao-operator
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: openbao-operator
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-protect-restore-execution
 spec:
   failurePolicy: Fail
@@ -11578,11 +11678,19 @@ spec:
     message: Fresh restore targets require openbao.org/restore-target-approved=true
       on the destination Namespace. Approval does not verify network isolation.
   - expression: |-
-      !variables.is_restore || variables.is_controller || request.operation == 'DELETE' || ((has(object.metadata.annotations) && 'openbao.org/restore-test-source' in object.metadata.annotations ?
-        object.metadata.annotations['openbao.org/restore-test-source'] : '') ==
-       (oldObject != null && has(oldObject.metadata.annotations) && 'openbao.org/restore-test-source' in oldObject.metadata.annotations ?
-        oldObject.metadata.annotations['openbao.org/restore-test-source'] : ''))
-    message: Only the controller can assign or change a restore test source.
+      !variables.is_restore || request.operation == 'DELETE' || (request.operation == 'CREATE' && variables.is_controller) || ['openbao.org/restore-test-source', 'openbao.org/restore-test-azure-source'].all(key,
+        has(object.metadata.annotations) && key in object.metadata.annotations
+          ? oldObject != null && has(oldObject.metadata.annotations) && key in oldObject.metadata.annotations &&
+            object.metadata.annotations[key] == oldObject.metadata.annotations[key]
+          : oldObject == null || !has(oldObject.metadata.annotations) || !(key in oldObject.metadata.annotations))
+    message: Only the controller can assign a restore test source at creation. Its
+      identity and Azure storage profile are immutable.
+  - expression: |-
+      !variables.is_restore || request.operation != 'CREATE' || !variables.is_controller || !has(dyn(object.spec).targetLifecycle) || dyn(object.spec).targetLifecycle != 'Disposable' || !has(dyn(object.spec).source.target.provider) || dyn(object.spec).source.target.provider != 'azure' || (has(object.metadata.annotations) &&
+        ['openbao.org/restore-test-source', 'openbao.org/restore-test-azure-source'].all(key,
+          key in object.metadata.annotations && object.metadata.annotations[key] != ''))
+    message: Controller-created disposable Azure restores require the restore test
+      source UID and storage profile.
   - expression: '!variables.is_restore || request.operation != ''UPDATE'' || !has(oldObject.status)
       || !has(dyn(oldObject.status).target) || !has(dyn(oldObject.spec).targetLifecycle)
       || dyn(oldObject.spec).targetLifecycle != ''Disposable'' || (has(dyn(oldObject.status).administratorDisposition)
@@ -11629,6 +11737,15 @@ spec:
       == 'DELETE' && variables.old_hold == '')
     message: Only the controller can change a restore hold; acknowledge the restore
       before deleting its target.
+  - expression: variables.is_restore || request.operation != 'UPDATE' || variables.old_hold
+      == '' || dyn(object.spec).profile == dyn(oldObject.spec).profile
+    message: Wait until the restore hold is released before changing the target profile.
+  - expression: variables.is_restore || request.operation != 'UPDATE' || !has(oldObject.status)
+      || !has(dyn(oldObject.status).backup) || !has(dyn(oldObject.status).backup.restoreTest)
+      || !has(dyn(oldObject.status).backup.restoreTest.active) || dyn(object.spec).profile
+      == dyn(oldObject.spec).profile
+    message: Wait until the scheduled restore test releases its reservation before
+      changing the source profile.
   - expression: '!variables.is_restore || request.operation != ''UPDATE'' || !has(oldObject.status)
       || !has(dyn(oldObject.status).execution) || dyn(oldObject.status).execution.stage
       == ''Prepared'' || variables.submission_excluded || dyn(oldObject.status).phase
@@ -11742,8 +11859,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-restrict-controller-rbac
 spec:
   failurePolicy: Fail
@@ -11788,9 +11905,18 @@ spec:
           ) ||
           (
             variables.component_label == "" &&
-            dyn(object).rules.size() == 2 &&
-            dyn(object).rules.all(r, r.apiGroups == [""] && r.resources == ["pods"] && has(r.verbs) && r.verbs != null) &&
+            (
+              (dyn(object).rules.size() == 2 &&
+                dyn(object).rules.all(r, r.apiGroups == [""] && r.resources == ["pods"])) ||
+              (dyn(object).rules.size() == 3 &&
+                dyn(object).rules.exists(r,
+                  r.apiGroups == ["admission.kubebao.org"] && r.resources == ["podregistrations"] &&
+                  has(r.verbs) && r.verbs == ["register-pod"] &&
+                  has(r.resourceNames) && r.resourceNames != null && r.resourceNames.size() == 1 &&
+                  object.metadata.name == r.resourceNames[0] + "-role"))
+            ) &&
             dyn(object).rules.exists(r,
+              r.apiGroups == [""] && r.resources == ["pods"] && has(r.verbs) && r.verbs != null &&
               r.verbs.all(v, v in ["get", "list", "watch"]) &&
               r.verbs.exists(v, v == "get") &&
               r.verbs.exists(v, v == "list") &&
@@ -11798,6 +11924,7 @@ spec:
               (!has(r.resourceNames) || r.resourceNames == null || r.resourceNames.size() == 0)
             ) &&
             dyn(object).rules.exists(r,
+              r.apiGroups == [""] && r.resources == ["pods"] && has(r.verbs) && r.verbs != null &&
               r.verbs.all(v, v in ["patch", "update"]) &&
               (r.verbs.exists(v, v == "patch") || r.verbs.exists(v, v == "update")) &&
               has(r.resourceNames) &&
@@ -11883,8 +12010,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-restrict-controller-secret-writes
 spec:
   failurePolicy: Fail
@@ -11973,8 +12100,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-restrict-controller-serviceaccounts
 spec:
   failurePolicy: Fail
@@ -12077,8 +12204,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-restrict-provisioner-namespace-mutations
 spec:
   failurePolicy: Fail
@@ -12157,8 +12284,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-restrict-provisioner-rbac
 spec:
   failurePolicy: Fail
@@ -12226,6 +12353,11 @@ spec:
             rule.resources[0] == 'openbaoclusters' &&
             rule.verbs != null &&
             rule.verbs.all(v, v in ['publishnetworking', 'restore', 'usecloudidentities', 'usecustomexecutables', 'useimagetrustroots'])
+          ) ||
+          (
+            rule.apiGroups == ['admission.kubebao.org'] &&
+            rule.resources == ['podregistrations'] &&
+            rule.verbs == ['register-pod']
           ) ||
           (
             rule.apiGroups.size() == 1 &&
@@ -12539,8 +12671,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-restrict-provisioner-tenant-governance
 spec:
   failurePolicy: Fail
@@ -12645,8 +12777,90 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
+  name: openbao-operator-openbao-restrict-workload-pod-registration
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - ""
+      apiVersions:
+      - v1
+      operations:
+      - UPDATE
+      resources:
+      - pods
+  validations:
+  - expression: |-
+      !variables.is_registration_principal || (
+        oldObject != null && object != null &&
+        variables.pod_cluster_name != "" &&
+        "app.kubernetes.io/managed-by" in oldObject.metadata.labels &&
+        oldObject.metadata.labels["app.kubernetes.io/managed-by"] == "openbao-operator" &&
+        oldObject.spec.serviceAccountName == variables.workload_principal_name &&
+        has(request.userInfo.extra) && "authentication.kubernetes.io/pod-uid" in request.userInfo.extra &&
+        request.userInfo.extra["authentication.kubernetes.io/pod-uid"] == [oldObject.metadata.uid] &&
+        has(oldObject.metadata.ownerReferences) && oldObject.metadata.ownerReferences.exists(ref,
+          ref.apiVersion == "apps/v1" && ref.kind == "StatefulSet" && ref.uid != "" &&
+          has(ref.controller) && ref.controller &&
+          (ref.name == variables.pod_cluster_name || ref.name.startsWith(variables.pod_cluster_name + "-")) &&
+          oldObject.metadata.name.startsWith(ref.name + "-")) &&
+        object.spec == oldObject.spec &&
+        (has(object.metadata.annotations) == has(oldObject.metadata.annotations) &&
+          (!has(object.metadata.annotations) || object.metadata.annotations == oldObject.metadata.annotations)) &&
+        object.metadata.ownerReferences == oldObject.metadata.ownerReferences &&
+        (has(object.metadata.finalizers) == has(oldObject.metadata.finalizers) &&
+          (!has(object.metadata.finalizers) || object.metadata.finalizers == oldObject.metadata.finalizers)) &&
+        has(object.metadata.labels) &&
+        object.metadata.labels.all(k, v, k in variables.registration_labels ||
+          (k in oldObject.metadata.labels && oldObject.metadata.labels[k] == v)) &&
+        oldObject.metadata.labels.all(k, v, k in variables.registration_labels ||
+          (k in object.metadata.labels && object.metadata.labels[k] == v))
+      )
+    message: An OpenBao workload identity may only change service registration labels
+      on its own managed Pod.
+  variables:
+  - expression: '''openbao-operator-system'''
+    name: operator_namespace
+  - expression: '''openbao-operator-controller'''
+    name: controller_serviceaccount_name
+  - expression: '''openbao-operator-provisioner'''
+    name: provisioner_serviceaccount_name
+  - expression: '"system:serviceaccount:" + request.namespace + ":"'
+    name: serviceaccount_prefix
+  - expression: |-
+      request.userInfo.username.startsWith(variables.serviceaccount_prefix) ?
+        request.userInfo.username.substring(variables.serviceaccount_prefix.size()) : ""
+    name: workload_principal_name
+  - expression: |-
+      variables.workload_principal_name != "" && request.userInfo.username !=
+        "system:serviceaccount:" + variables.operator_namespace + ":" + variables.controller_serviceaccount_name &&
+      request.userInfo.username !=
+        "system:serviceaccount:" + variables.operator_namespace + ":" + variables.provisioner_serviceaccount_name &&
+      authorizer.group("admission.kubebao.org").resource("podregistrations").namespace(request.namespace).
+        name(variables.workload_principal_name).check("register-pod").allowed() &&
+      !authorizer.group("rbac.authorization.k8s.io").resource("roles").namespace(request.namespace).
+        check("escalate").allowed()
+    name: is_registration_principal
+  - expression: |-
+      oldObject != null && has(oldObject.metadata.labels) && "openbao.org/cluster" in oldObject.metadata.labels ?
+        oldObject.metadata.labels["openbao.org/cluster"] : ""
+    name: pod_cluster_name
+  - expression: '["openbao-active", "openbao-initialized", "openbao-sealed", "openbao-perf-standby",
+      "openbao-version"]'
+    name: registration_labels
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  labels:
+    app.kubernetes.io/instance: openbao-operator
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: openbao-operator
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-validate-openbao-tenant
 spec:
   failurePolicy: Fail
@@ -12689,8 +12903,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-validate-openbaocluster
 spec:
   failurePolicy: Fail
@@ -13819,8 +14033,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-validate-openbaorestore
 spec:
   failurePolicy: Fail
@@ -14041,8 +14255,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-enforce-managed-image-digests-binding
 spec:
   policyName: openbao-operator-openbao-enforce-managed-image-digests
@@ -14056,8 +14270,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-lock-controller-statefulset-mutations-binding
 spec:
   policyName: openbao-operator-openbao-lock-controller-statefulset-mutations
@@ -14071,8 +14285,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-lock-managed-resource-mutations-binding
 spec:
   policyName: openbao-operator-openbao-lock-managed-resource-mutations
@@ -14086,8 +14300,23 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
+  name: openbao-operator-openbao-lock-managed-statefulset-scale-binding
+spec:
+  policyName: openbao-operator-openbao-lock-managed-statefulset-scale
+  validationActions:
+  - Deny
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  labels:
+    app.kubernetes.io/instance: openbao-operator
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: openbao-operator
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-protect-restore-execution-binding
 spec:
   policyName: openbao-operator-openbao-protect-restore-execution
@@ -14101,8 +14330,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-restrict-controller-rbac-binding
 spec:
   matchResources:
@@ -14129,8 +14358,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-restrict-controller-secret-writes-binding
 spec:
   matchResources:
@@ -14156,8 +14385,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-restrict-controller-serviceaccounts-binding
 spec:
   matchResources:
@@ -14183,8 +14412,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-restrict-provisioner-namespace-mutations-binding
 spec:
   matchResources:
@@ -14208,8 +14437,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-restrict-provisioner-rbac-binding
 spec:
   matchResources:
@@ -14236,8 +14465,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-restrict-provisioner-tenant-governance-binding
 spec:
   matchResources:
@@ -14264,8 +14493,23 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
+  name: openbao-operator-openbao-restrict-workload-pod-registration-binding
+spec:
+  policyName: openbao-operator-openbao-restrict-workload-pod-registration
+  validationActions:
+  - Deny
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  labels:
+    app.kubernetes.io/instance: openbao-operator
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: openbao-operator
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-validate-openbao-tenant-binding
 spec:
   policyName: openbao-operator-openbao-validate-openbao-tenant
@@ -14279,8 +14523,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-validate-openbaocluster-binding
 spec:
   policyName: openbao-operator-openbao-validate-openbaocluster
@@ -14294,8 +14538,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-openbao-validate-openbaorestore-binding
 spec:
   policyName: openbao-operator-openbao-validate-openbaorestore
@@ -14310,8 +14554,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
     release: kube-prometheus-stack
   name: openbao-operator-controller-metrics
   namespace: openbao-operator-system
@@ -14340,8 +14584,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-allow-health-probes
   namespace: openbao-operator-system
 spec:
@@ -14362,8 +14606,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-allow-metrics
   namespace: openbao-operator-system
 spec:
@@ -14389,8 +14633,8 @@ metadata:
     app.kubernetes.io/instance: openbao-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: openbao-operator
-    app.kubernetes.io/version: 0.7.0
-    helm.sh/chart: openbao-operator-0.7.0
+    app.kubernetes.io/version: 0.7.1
+    helm.sh/chart: openbao-operator-0.7.1
   name: openbao-operator-deny-all-ingress
   namespace: openbao-operator-system
 spec:
