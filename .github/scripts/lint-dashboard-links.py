@@ -23,7 +23,7 @@ GRAFANA_HOST = "grafana.timourhomelab.org"
 
 def load_yaml_docs(path: Path) -> list:
     try:
-        return [d for d in yaml.safe_load_all(path.read_text()) if isinstance(d, dict)]
+        return [d for d in yaml.load_all(path.read_text(), Loader=yaml.CSafeLoader) if isinstance(d, dict)]
     except yaml.YAMLError:
         return []
 
