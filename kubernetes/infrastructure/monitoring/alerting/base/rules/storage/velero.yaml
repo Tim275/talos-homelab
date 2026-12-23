@@ -12,9 +12,9 @@ spec:
         - alert: VeleroNoRecentBackup
           expr: |
             (
-              (time() - velero_backup_last_successful_timestamp{schedule=~"tier0-.*"} > 13 * 3600)
+              (time() - velero_backup_last_successful_timestamp{schedule=~".*-6h"} > 13 * 3600)
               or
-              (time() - velero_backup_last_successful_timestamp{schedule!="",schedule!~"tier0-.*|tier2-.*|.*-weekly"} > 86400)
+              (time() - velero_backup_last_successful_timestamp{schedule!="",schedule!~".*-6h|.*-weekly"} > 86400)
             ) and on (schedule) velero_schedule_info
             or sum(increase(velero_backup_attempt_total[26h])) == 0
           for: 10m
@@ -25,10 +25,10 @@ spec:
             runbook_url: "https://github.com/Tim275/talos-homelab/blob/main/docs/runbooks/storage.md#veleronorecentbackup"
             dashboard_url: "/d/velero-overview"
             summary: "{{ if $labels.schedule }}Kein erfolgreiches Velero-Backup für {{ $labels.schedule }} seit {{ $value | humanizeDuration }}{{ else }}Kein Velero-Backup-Versuch seit 26 h{{ end }}"
-            description: "RPO überschritten: tier0 nach 13 h (zwei 6-h-Läufe), sonst 24 h. PartiallyFailed zählt nicht als Erfolg."
+            description: "RPO überschritten: 6-h-Pläne nach 13 h (zwei Läufe), sonst 24 h. PartiallyFailed zählt nicht als Erfolg."
             action: "velero backup get ; velero backup logs <name> ; check RGW bucket quota + creds"
         - alert: VeleroNoRecentWeeklyBackup
-          expr: time() - velero_backup_last_successful_timestamp{schedule=~"tier2-.*|.*-weekly"} > 691200
+          expr: (time() - velero_backup_last_successful_timestamp{schedule=~".*-weekly"} > 691200) and on (schedule) velero_schedule_info
           for: 10m
           labels:
             severity: warning
