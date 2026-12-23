@@ -74,7 +74,7 @@ kubectl -n <ns> get pvc <pvc> -w
 
 ## VeleroNoRecentBackup
 
-Kein erfolgreiches Backup für eine existierende Schedule: 6-h-Pläne seit 13 h, sonst seit 24 h. RPO überschritten. `PartiallyFailed` zählt nicht als Erfolg.
+Kein erfolgreiches Backup für eine existierende Schedule seit 24 h. RPO überschritten. `PartiallyFailed` zählt nicht als Erfolg.
 
 ```bash
 kubectl -n velero get backups.velero.io --sort-by=.metadata.creationTimestamp | tail -10
