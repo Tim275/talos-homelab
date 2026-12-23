@@ -155,6 +155,7 @@ spec:
                   PVR_PHASE=""
                   BYTES=0
                   if [ -n "$DATA_BACKUP" ]; then
+                    # nur das Volume: eine laufende Kuma-Kopie wuerde alarmieren
                     echo "→ Volume restore from: $DATA_BACKUP"
                     kubectl apply -f - <<EOF
                   apiVersion: velero.io/v1
@@ -164,19 +165,11 @@ spec:
                     namespace: velero
                   spec:
                     backupName: ${DATA_BACKUP}
-                    includedNamespaces: [pgadmin]
+                    includedNamespaces: [uptime-kuma]
                     namespaceMapping:
-                      pgadmin: ${DATA_NS}
+                      uptime-kuma: ${DATA_NS}
+                    includedResources: [persistentvolumeclaims, persistentvolumes]
                     restorePVs: true
-                    excludedResources:
-                      - httproutes.gateway.networking.k8s.io
-                      - externalsecrets.external-secrets.io
-                      - pushsecrets.external-secrets.io
-                      - servicemonitors.monitoring.coreos.com
-                      - securitypolicies.gateway.envoyproxy.io
-                      - backendtrafficpolicies.gateway.envoyproxy.io
-                      - ciliumnetworkpolicies.cilium.io
-                      - networkpolicies.networking.k8s.io
                   EOF
                     for i in $(seq 1 90); do
                       DATA_PHASE=$(kubectl get restores.velero.io -n velero "$DATA_RESTORE" -o jsonpath='{.status.phase}' 2>/dev/null)
