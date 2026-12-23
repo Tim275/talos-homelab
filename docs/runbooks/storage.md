@@ -74,7 +74,7 @@ kubectl -n <ns> get pvc <pvc> -w
 
 ## VeleroNoRecentBackup
 
-Kein erfolgreiches Backup für eine existierende Schedule: tier0 seit 13 h, sonst seit 24 h. RPO überschritten. `PartiallyFailed` zählt nicht als Erfolg.
+Kein erfolgreiches Backup für eine existierende Schedule: 6-h-Pläne seit 13 h, sonst seit 24 h. RPO überschritten. `PartiallyFailed` zählt nicht als Erfolg.
 
 ```bash
 kubectl -n velero get backups.velero.io --sort-by=.metadata.creationTimestamp | tail -10
@@ -89,7 +89,7 @@ kubectl -n velero logs -l name=velero --tail 100 | grep -i error
   ```bash
   kubectl -n velero get podvolumebackups -l velero.io/backup-name=<backup> --no-headers | wc -l
   ```
-  LLDAP, Grafana, Forgejo, Uptime-Kuma und pgAdmin laufen über Ceph-Snapshots, dort zählen die `datauploads`:
+  Grafana, Forgejo, Uptime-Kuma und pgAdmin laufen über Ceph-Snapshots, dort zählen die `datauploads`:
   ```bash
   kubectl -n velero get datauploads -l velero.io/backup-name=<backup>
   ```
@@ -101,7 +101,7 @@ kubectl -n velero logs -l name=velero --tail 100 | grep -i error
 
 ## VeleroNoRecentWeeklyBackup
 
-Wie [VeleroNoRecentBackup](#veleronorecentbackup), für die Wochen-Schedules (`tier2-*`, `*-weekly`) mit 8 Tagen Grenze.
+Wie [VeleroNoRecentBackup](#veleronorecentbackup), für die Wochen-Schedules (`*-weekly`) mit 8 Tagen Grenze.
 
 ## EtcdBackupStale
 

@@ -105,8 +105,9 @@ took OpenBao
 
 echo "== Velero"
 kubectl -n velero wait backupstoragelocations.velero.io/cluster-backups --for=jsonpath='{.status.phase}'=Available --timeout=900s
+# alte Namen, bis deren Backups abgelaufen sind
 before() {
-  kubectl -n velero get backups.velero.io -l velero.io/schedule-name="$1" -o json \
+  kubectl -n velero get backups.velero.io -l "velero.io/schedule-name in ($1)" -o json \
     | jq -r --arg t "$cut" '[.items[] | select(.status.phase == "Completed" and .status.completionTimestamp < $t)]
         | sort_by(.status.completionTimestamp) | last | .metadata.name // empty'
 }
@@ -119,8 +120,8 @@ restore() {
   dry "warten auf restore-$1" || kubectl -n velero wait "$V/restore-$1" --for=jsonpath='{.status.phase}'=Completed --timeout=3600s
 }
 
-b=$(before tier1-stateful-apps)
-[ -n "$b" ] || { echo "kein Backup tier1-stateful-apps vor $cut"; exit 1; }
+b=$(before volumes-apps-daily,tier1-stateful-apps)
+[ -n "$b" ] || { echo "kein Backup volumes-apps-daily vor $cut"; exit 1; }
 if restored "$b"; then echo "$b ist schon zurueckgespielt"; else
   ns=$(for n in forgejo uptime-kuma pgadmin; do
     if [ -n "$(kubectl -n "$n" get pvc -o name 2>/dev/null)" ]; then echo "$n hat schon eine PVC, uebersprungen" >&2; else echo "$n"; fi
@@ -128,8 +129,8 @@ if restored "$b"; then echo "$b ist schon zurueckgespielt"; else
   [ "$ns" = "[]" ] || restore "$b" "$ns"
 fi
 
-b=$(before tier1-grafana)
-[ -n "$b" ] || { echo "kein Backup tier1-grafana vor $cut"; exit 1; }
+b=$(before volumes-grafana-daily,tier1-grafana)
+[ -n "$b" ] || { echo "kein Backup volumes-grafana-daily vor $cut"; exit 1; }
 if restored "$b"; then echo "$b ist schon zurueckgespielt"; elif dry "grafana sperren, auf 0, PVC loeschen"; then
   restore "$b" '["grafana"]'
 else
