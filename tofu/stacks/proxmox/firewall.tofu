@@ -36,6 +36,15 @@ resource "proxmox_virtual_environment_firewall_rules" "cluster" {
   }
 
   rule {
+    type    = "in"
+    action  = "ACCEPT"
+    proto   = "tcp"
+    dport   = "7301:7568"
+    source  = proxmox_virtual_environment_firewall_alias.lan.name
+    comment = "Ceph, Makro endet bei 7300"
+  }
+
+  rule {
     type   = "in"
     action = "ACCEPT"
     macro  = "Ping"
