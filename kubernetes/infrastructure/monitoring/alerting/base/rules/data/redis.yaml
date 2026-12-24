@@ -23,9 +23,11 @@ spec:
 
         - alert: RedisOutOfMemory
           expr: |
-            redis_memory_max_bytes > 0
-            and
             (redis_memory_used_bytes / redis_memory_max_bytes) > 0.95
+            and
+            redis_memory_max_bytes > 0
+            unless on (namespace, pod)
+            redis_instance_info{maxmemory_policy=~"allkeys-.*"}
           for: 5m
           labels:
             severity: warning
@@ -33,6 +35,6 @@ spec:
           annotations:
             dashboard_url: "/d/redis-operator"
             summary: "Redis OOM imminent: {{ $labels.namespace }}/{{ $labels.pod }}"
-            description: "Memory at {{ $value | humanizePercentage }} of maxmemory — eviction storm likely."
+            description: "Memory at {{ $value | humanizePercentage }} of maxmemory, writes fail once nothing can be evicted."
             action: "Raise maxmemory or find the key leak; n8n queue backlog fills it — check worker throughput."
 #
