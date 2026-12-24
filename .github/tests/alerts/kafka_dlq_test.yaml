@@ -1,0 +1,32 @@
+rule_files:
+  - .rules.generated.yaml
+evaluation_interval: 1m
+tests:
+  # leer, 2 Nachrichten, dann raeumt die Retention auf
+  - interval: 1m
+    input_series:
+      - series: 'kafka_topic_partition_current_offset{namespace="drova",topic="dead.letter.queue",partition="0"}'
+        values: '0x9 2x30'
+      - series: 'kafka_topic_partition_oldest_offset{namespace="drova",topic="dead.letter.queue",partition="0"}'
+        values: '0x29 2x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: DrovaKafkaDlqNotEmpty
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: DrovaKafkaDlqNotEmpty
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: kafka
+              tenant: drova
+              namespace: drova
+              topic: dead.letter.queue
+            exp_annotations:
+              summary: "DLQ hat 2 Nachrichten"
+              description: "dead.letter.queue sollte immer leer sein — jede Nachricht darin ist ein Event, das systematisch nicht verarbeitet werden konnte."
+              dashboard_url: "/d/drova-service-detail"
+              action: "kafka-console-consumer --topic dead.letter.queue --from-beginning; Payload + urspruenglichen Fehler pruefen. Endet erst, wenn die Nachrichten weg sind (Retention, fruehestens nach 7 Tagen)."
+      - eval_time: 35m
+        alertname: DrovaKafkaDlqNotEmpty
+        exp_alerts: []

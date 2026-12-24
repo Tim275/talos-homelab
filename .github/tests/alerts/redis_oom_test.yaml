@@ -1,0 +1,55 @@
+rule_files:
+  - .rules.generated.yaml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'redis_memory_used_bytes{namespace="n8n",pod="redis-n8n-0"}'
+        values: '96x20'
+      - series: 'redis_memory_max_bytes{namespace="n8n",pod="redis-n8n-0"}'
+        values: '100x20'
+      - series: 'redis_instance_info{namespace="n8n",pod="redis-n8n-0",maxmemory_policy="noeviction"}'
+        values: '1x20'
+      # voller Cache ist normal
+      - series: 'redis_memory_used_bytes{namespace="drova",pod="redis-drova-0"}'
+        values: '100x20'
+      - series: 'redis_memory_max_bytes{namespace="drova",pod="redis-drova-0"}'
+        values: '100x20'
+      - series: 'redis_instance_info{namespace="drova",pod="redis-drova-0",maxmemory_policy="allkeys-lru"}'
+        values: '1x20'
+      # volatile-lru zaehlt mit
+      - series: 'redis_memory_used_bytes{namespace="harbor",pod="redis-harbor-1"}'
+        values: '97x20'
+      - series: 'redis_memory_max_bytes{namespace="harbor",pod="redis-harbor-1"}'
+        values: '100x20'
+      - series: 'redis_instance_info{namespace="harbor",pod="redis-harbor-1",maxmemory_policy="volatile-lru"}'
+        values: '1x20'
+      # ohne maxmemory
+      - series: 'redis_memory_used_bytes{namespace="harbor",pod="redis-harbor-0"}'
+        values: '100x20'
+      - series: 'redis_memory_max_bytes{namespace="harbor",pod="redis-harbor-0"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: RedisOutOfMemory
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: data
+              namespace: n8n
+              pod: redis-n8n-0
+            exp_annotations:
+              dashboard_url: "/d/redis-operator"
+              summary: "Redis OOM imminent: n8n/redis-n8n-0"
+              description: "Memory at 96% of maxmemory, writes fail once nothing can be evicted."
+              action: "Raise maxmemory or find the key leak; n8n queue backlog fills it — check worker throughput."
+          - exp_labels:
+              severity: warning
+              component: data
+              namespace: harbor
+              pod: redis-harbor-1
+            exp_annotations:
+              dashboard_url: "/d/redis-operator"
+              summary: "Redis OOM imminent: harbor/redis-harbor-1"
+              description: "Memory at 97% of maxmemory, writes fail once nothing can be evicted."
+              action: "Raise maxmemory or find the key leak; n8n queue backlog fills it — check worker throughput."

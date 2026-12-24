@@ -28,15 +28,19 @@ spec:
       # action: "kubectl logs -n drova -l app={{ $labels.service_name }} | grep -i kafka; check the consume/publish handler + the drova.retry.* topics."
 
         - alert: DrovaKafkaDlqNotEmpty
-          expr: kafka_consumergroup_lag{topic="dead.letter.queue"} > 0
+          expr: |
+            sum by (namespace, topic) (
+              kafka_topic_partition_current_offset{topic="dead.letter.queue"}
+              - kafka_topic_partition_oldest_offset{topic="dead.letter.queue"}
+            ) > 0
           for: 2m
           labels:
             severity: warning
             component: kafka
             tenant: drova
           annotations:
-            summary: "{{ $labels.consumergroup }}: DLQ hat {{ $value }} Nachrichten"
+            summary: "DLQ hat {{ $value }} Nachrichten"
             description: "dead.letter.queue sollte immer leer sein — jede Nachricht darin ist ein Event, das systematisch nicht verarbeitet werden konnte."
             dashboard_url: "/d/drova-service-detail"
-            action: "kafka-console-consumer --topic dead.letter.queue --group {{ $labels.consumergroup }} --from-beginning; Payload + urspruenglichen Fehler pruefen."
+            action: "kafka-console-consumer --topic dead.letter.queue --from-beginning; Payload + urspruenglichen Fehler pruefen. Endet erst, wenn die Nachrichten weg sind (Retention, fruehestens nach 7 Tagen)."
 #
