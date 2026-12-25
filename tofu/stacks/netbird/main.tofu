@@ -116,3 +116,25 @@ resource "netbird_policy" "users_to_routers" {
     destinations  = [netbird_group.routers.id]
   }
 }
+
+# web only
+resource "netbird_group" "web_users" {
+  name = "homelab-web-users"
+}
+
+resource "netbird_policy" "web_users_to_gateway" {
+  name                  = "homelab-web-users-to-gateway"
+  description           = "web-users → Gateway (80,443)"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.min_client.id]
+
+  rule {
+    name          = "web-users-to-gateway"
+    action        = "accept"
+    bidirectional = false
+    protocol      = "tcp"
+    ports         = ["80", "443"]
+    sources       = [netbird_group.web_users.id]
+    destinations  = [netbird_group.lan["80,443"].id]
+  }
+}
