@@ -22,6 +22,7 @@ Checks:
 - production follows the highest release tag (>=1.0.0) and staging the highest candidate (>=1.0.0-0); the bootstrap apps in PINS_ON_MAIN and the ApplicationSets in FOLLOW_MAIN follow main, those in FOLLOW_PR the pull request commit
 - only the AppProjects in ARGOCD_NAMESPACE_PROJECTS may deploy into the argocd namespace
 - a Prometheus or Alertmanager object in base/ names its own service, the operated one belongs to the chart
+- the namespace of every route carries the gateway-access label, the gateway accepts no other
 """
 import re
 import sys
@@ -51,6 +52,7 @@ PINS_ON_MAIN = {"root", "applicationsets"}
 RELEASE = {"prod": re.compile(r"^>=1\.0\.0$"), "staging": re.compile(r"^>=1\.0\.0-0$")}
 ARGOCD_NAMESPACE_PROJECTS = {"argocd", "default"}
 OPERATED = {"Prometheus", "Alertmanager"}
+ROUTES = {"HTTPRoute", "GRPCRoute", "TLSRoute"}
 RENDER_TOOL_PINS = {
     "mise.toml": r'^{tool} = "([\d.]+)"',
     "renovate.json": r'"{tool}": \{{ "version": "([\d.]+)"',
@@ -215,7 +217,7 @@ def main(path: str) -> int:
         failed += 1
 
     comps = components(root)
-    claimed, starts = {}, []
+    claimed, starts, row_namespace = {}, [], {}
     deployed, parked_names = {env: set() for env in ENVIRONMENTS}, set()
     for f, env, e, is_parked in rows(root):
         f = f.relative_to(repo)
@@ -247,6 +249,7 @@ def main(path: str) -> int:
             if name != want:
                 err(f, f"Application {name} should be named {want} after its folder")
             claimed.setdefault((comp, env), []).append(name)
+        row_namespace[comp] = e.get("namespace")
     for c in sorted(comps):
         if not any((c, env) in claimed for env in ENVIRONMENTS):
             err(f"{c.relative_to(repo)}/kustomization.yaml", f"{c.relative_to(repo)} is in no ApplicationSet")
@@ -378,6 +381,15 @@ def main(path: str) -> int:
                 names.add(users["name"])
             for name in names - owned - granted:
                 err(f.relative_to(repo), f"SecurityPolicy {doc['metadata']['name']} references secret {name}, which {comp.relative_to(repo)} does not own")
+
+    sources = [(f, d) for f in sorted(root.rglob("*.yaml")) if not skip(f.relative_to(root)) for d in load(f)]
+    admitted = {d["metadata"]["name"] for _, d in sources if d.get("kind") == "Namespace" and "gateway-access" in (d["metadata"].get("labels") or {})}
+    for f, d in sources:
+        if d.get("kind") not in ROUTES:
+            continue
+        ns = d["metadata"].get("namespace") or next((row_namespace[c] for c in f.parents if c in row_namespace), None)
+        if ns not in admitted:
+            err(f.relative_to(repo), f"{d['kind']} {d['metadata']['name']} is in namespace {ns}, which has no gateway-access label")
 
     for f in sorted(root.rglob("*.y*ml")):
         if not skip(f.relative_to(root)) and TRACKING.search(f.read_text()):
