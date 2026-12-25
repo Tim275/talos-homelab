@@ -2173,8 +2173,12 @@ spec:
                           type: boolean
                         probe:
                           description: |-
-                            Probe describes a health check to be performed against a container to determine whether it is
-                            alive or ready to receive traffic.
+                            Probe overrides the timing and thresholds of the probe Rook configures for the daemon. Only
+                            initialDelaySeconds, periodSeconds, timeoutSeconds, successThreshold, failureThreshold and
+                            terminationGracePeriodSeconds are used, subject to Kubernetes' rules for each probe type. The
+                            check itself is always the one Rook generates for the daemon, and any exec, httpGet, tcpSocket
+                            or grpc handler set here is ignored. If Rook has no check to run for this probe, these
+                            settings are ignored.
                           properties:
                             exec:
                               description: Exec specifies a command to execute in
@@ -2366,8 +2370,12 @@ spec:
                           type: boolean
                         probe:
                           description: |-
-                            Probe describes a health check to be performed against a container to determine whether it is
-                            alive or ready to receive traffic.
+                            Probe overrides the timing and thresholds of the probe Rook configures for the daemon. Only
+                            initialDelaySeconds, periodSeconds, timeoutSeconds, successThreshold, failureThreshold and
+                            terminationGracePeriodSeconds are used, subject to Kubernetes' rules for each probe type. The
+                            check itself is always the one Rook generates for the daemon, and any exec, httpGet, tcpSocket
+                            or grpc handler set here is ignored. If Rook has no check to run for this probe, these
+                            settings are ignored.
                           properties:
                             exec:
                               description: Exec specifies a command to execute in
@@ -5008,6 +5016,16 @@ spec:
                     format: int32
                     minimum: 1
                     type: integer
+                  osdUpdateFailureDomain:
+                    description: |-
+                      The CRUSH bucket type (e.g. "host" or "rack") that OSDs updated in parallel must share.
+                      Ceph may report OSDs outside the failure domain of the OSD being updated as ok-to-stop;
+                      setting this restricts each batch of updates to OSDs within a single bucket of this type.
+                      If an OSD has no bucket of this type above it in the CRUSH tree, it is updated on its own.
+                      If unset, all OSDs reported as ok-to-stop are updated together.
+                    maxLength: 63
+                    minLength: 1
+                    type: string
                   scheduleAlways:
                     description: Whether to always schedule OSDs on a node even if
                       the node is not currently schedulable or ready
@@ -9135,8 +9153,12 @@ spec:
                         type: boolean
                       probe:
                         description: |-
-                          Probe describes a health check to be performed against a container to determine whether it is
-                          alive or ready to receive traffic.
+                          Probe overrides the timing and thresholds of the probe Rook configures for the daemon. Only
+                          initialDelaySeconds, periodSeconds, timeoutSeconds, successThreshold, failureThreshold and
+                          terminationGracePeriodSeconds are used, subject to Kubernetes' rules for each probe type. The
+                          check itself is always the one Rook generates for the daemon, and any exec, httpGet, tcpSocket
+                          or grpc handler set here is ignored. If Rook has no check to run for this probe, these
+                          settings are ignored.
                         properties:
                           exec:
                             description: Exec specifies a command to execute in the
@@ -9867,8 +9889,10 @@ spec:
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
                   startupProbe:
-                    description: ProbeSpec is a wrapper around Probe so it can be
-                      enabled or disabled for a Ceph daemon
+                    description: |-
+                      StartupProbe configures a startup probe for the MDS daemons, which have none by default. If
+                      StartupProbe.Probe is set, Rook adds a startup probe that runs the MDS liveness check with the
+                      timing and thresholds given there.
                     properties:
                       disabled:
                         description: Disabled determines whether probe is disable
@@ -9876,8 +9900,12 @@ spec:
                         type: boolean
                       probe:
                         description: |-
-                          Probe describes a health check to be performed against a container to determine whether it is
-                          alive or ready to receive traffic.
+                          Probe overrides the timing and thresholds of the probe Rook configures for the daemon. Only
+                          initialDelaySeconds, periodSeconds, timeoutSeconds, successThreshold, failureThreshold and
+                          terminationGracePeriodSeconds are used, subject to Kubernetes' rules for each probe type. The
+                          check itself is always the one Rook generates for the daemon, and any exec, httpGet, tcpSocket
+                          or grpc handler set here is ignored. If Rook has no check to run for this probe, these
+                          settings are ignored.
                         properties:
                           exec:
                             description: Exec specifies a command to execute in the
@@ -11274,6 +11302,8 @@ spec:
                               AdditionalFiles defines any number of additional files that should be mounted into the SSSD
                               sidecar with a directory root of `/etc/sssd/rook-additional/`.
                               These files may be referenced by the sssd.conf config file.
+                              Anyone who can edit this field can mount any host path, or any Secret in the namespace, into
+                              the SSSD sidecar.
                             items:
                               description: |-
                                 AdditionalVolumeMount represents the source from where additional files in pod containers
@@ -11284,7 +11314,8 @@ spec:
                                     SubPath defines the sub-path (subdirectory) of the directory root where the volumeSource will
                                     be mounted. All files/keys in the volume source's volume will be mounted to the subdirectory.
                                     This is not the same as the Kubernetes `subPath` volume mount option.
-                                    Each subPath definition must be unique and must not contain ':'.
+                                    Each subPath definition must be unique and must not contain ':'. A subPath with a '..' path
+                                    element is rejected.
                                   minLength: 1
                                   pattern: ^[^:]+$
                                   type: string
@@ -12034,7 +12065,8 @@ spec:
                   livenessProbe:
                     description: |-
                       A liveness-probe to verify that Ganesha server has valid run-time state.
-                      If LivenessProbe.Disabled is false and LivenessProbe.Probe is nil uses default probe.
+                      Unless LivenessProbe.Disabled is true, the default probe is used, with the timing and
+                      thresholds of LivenessProbe.Probe applied to it.
                     properties:
                       disabled:
                         description: Disabled determines whether probe is disable
@@ -12042,8 +12074,12 @@ spec:
                         type: boolean
                       probe:
                         description: |-
-                          Probe describes a health check to be performed against a container to determine whether it is
-                          alive or ready to receive traffic.
+                          Probe overrides the timing and thresholds of the probe Rook configures for the daemon. Only
+                          initialDelaySeconds, periodSeconds, timeoutSeconds, successThreshold, failureThreshold and
+                          terminationGracePeriodSeconds are used, subject to Kubernetes' rules for each probe type. The
+                          check itself is always the one Rook generates for the daemon, and any exec, httpGet, tcpSocket
+                          or grpc handler set here is ignored. If Rook has no check to run for this probe, these
+                          settings are ignored.
                         properties:
                           exec:
                             description: Exec specifies a command to execute in the
@@ -12975,15 +13011,20 @@ spec:
               livenessProbe:
                 description: |-
                   A liveness-probe to verify that gateway has valid run-time state.
-                  If LivenessProbe.Disabled is false and LivenessProbe.Probe is nil uses default probe.
+                  If LivenessProbe is set and LivenessProbe.Disabled is false, the default probe is used, with
+                  the timing and thresholds of LivenessProbe.Probe applied to it.
                 properties:
                   disabled:
                     description: Disabled determines whether probe is disable or not
                     type: boolean
                   probe:
                     description: |-
-                      Probe describes a health check to be performed against a container to determine whether it is
-                      alive or ready to receive traffic.
+                      Probe overrides the timing and thresholds of the probe Rook configures for the daemon. Only
+                      initialDelaySeconds, periodSeconds, timeoutSeconds, successThreshold, failureThreshold and
+                      terminationGracePeriodSeconds are used, subject to Kubernetes' rules for each probe type. The
+                      check itself is always the one Rook generates for the daemon, and any exec, httpGet, tcpSocket
+                      or grpc handler set here is ignored. If Rook has no check to run for this probe, these
+                      settings are ignored.
                     properties:
                       exec:
                         description: Exec specifies a command to execute in the container.
@@ -14046,6 +14087,7 @@ spec:
                 description: AccountID associated with the RGW user account
                 maxLength: 20
                 minLength: 20
+                pattern: ^RGW\d{17}$
                 type: string
               observedGeneration:
                 description: ObservedGeneration is the latest generation observed
@@ -14446,6 +14488,8 @@ spec:
                       The root directory for each additional volume mount is `/var/rgw`.
                       Example: for an additional mount at subPath `ldap`, mounted from a secret that has key
                       `bindpass.secret`, the file would reside at `/var/rgw/ldap/bindpass.secret`.
+                      Anyone who can edit this field can mount any host path, or any Secret in the namespace, into
+                      the RGW pod.
                     items:
                       description: |-
                         AdditionalVolumeMount represents the source from where additional files in pod containers
@@ -14456,7 +14500,8 @@ spec:
                             SubPath defines the sub-path (subdirectory) of the directory root where the volumeSource will
                             be mounted. All files/keys in the volume source's volume will be mounted to the subdirectory.
                             This is not the same as the Kubernetes `subPath` volume mount option.
-                            Each subPath definition must be unique and must not contain ':'.
+                            Each subPath definition must be unique and must not contain ':'. A subPath with a '..' path
+                            element is rejected.
                           minLength: 1
                           pattern: ^[^:]+$
                           type: string
@@ -15606,8 +15651,12 @@ spec:
                         type: boolean
                       probe:
                         description: |-
-                          Probe describes a health check to be performed against a container to determine whether it is
-                          alive or ready to receive traffic.
+                          Probe overrides the timing and thresholds of the probe Rook configures for the daemon. Only
+                          initialDelaySeconds, periodSeconds, timeoutSeconds, successThreshold, failureThreshold and
+                          terminationGracePeriodSeconds are used, subject to Kubernetes' rules for each probe type. The
+                          check itself is always the one Rook generates for the daemon, and any exec, httpGet, tcpSocket
+                          or grpc handler set here is ignored. If Rook has no check to run for this probe, these
+                          settings are ignored.
                         properties:
                           exec:
                             description: Exec specifies a command to execute in the
@@ -15773,8 +15822,12 @@ spec:
                         type: boolean
                       probe:
                         description: |-
-                          Probe describes a health check to be performed against a container to determine whether it is
-                          alive or ready to receive traffic.
+                          Probe overrides the timing and thresholds of the probe Rook configures for the daemon. Only
+                          initialDelaySeconds, periodSeconds, timeoutSeconds, successThreshold, failureThreshold and
+                          terminationGracePeriodSeconds are used, subject to Kubernetes' rules for each probe type. The
+                          check itself is always the one Rook generates for the daemon, and any exec, httpGet, tcpSocket
+                          or grpc handler set here is ignored. If Rook has no check to run for this probe, these
+                          settings are ignored.
                         properties:
                           exec:
                             description: Exec specifies a command to execute in the
@@ -16507,7 +16560,7 @@ spec:
                                   Name is the StorageClass name. Ceph allows arbitrary name for StorageClasses,
                                   however most clients/libs insist on AWS names so it is recommended to use
                                   one of the valid x-amz-storage-class values for better compatibility:
-                                  REDUCED_REDUNDANCY | STANDARD_IA | ONEZONE_IA | INTELLIGENT_TIERING | GLACIER | DEEP_ARCHIVE | OUTPOSTS | GLACIER_IR | SNOW | EXPRESS_ONEZONE
+                                  REDUCED_REDUNDANCY | STANDARD_IA | ONEZONE_IA | INTELLIGENT_TIERING | GLACIER | DEEP_ARCHIVE | OUTPOSTS | GLACIER_IR | SNOW | EXPRESS_ONEZONE | FSX_OPENZFS | FSX_ONTAP | AWS_BACKUP_WARM | AWS_BACKUP_LOW_COST_WARM
                                   See AWS docs: https://aws.amazon.com/de/s3/storage-classes/
                                 minLength: 1
                                 pattern: ^[a-zA-Z0-9._/-]+$
@@ -16516,7 +16569,7 @@ spec:
                             - dataPoolName
                             - name
                             type: object
-                          maxItems: 10
+                          maxItems: 32
                           type: array
                       required:
                       - dataPoolName
@@ -17917,7 +17970,7 @@ spec:
                                   Name is the StorageClass name. Ceph allows arbitrary name for StorageClasses,
                                   however most clients/libs insist on AWS names so it is recommended to use
                                   one of the valid x-amz-storage-class values for better compatibility:
-                                  REDUCED_REDUNDANCY | STANDARD_IA | ONEZONE_IA | INTELLIGENT_TIERING | GLACIER | DEEP_ARCHIVE | OUTPOSTS | GLACIER_IR | SNOW | EXPRESS_ONEZONE
+                                  REDUCED_REDUNDANCY | STANDARD_IA | ONEZONE_IA | INTELLIGENT_TIERING | GLACIER | DEEP_ARCHIVE | OUTPOSTS | GLACIER_IR | SNOW | EXPRESS_ONEZONE | FSX_OPENZFS | FSX_ONTAP | AWS_BACKUP_WARM | AWS_BACKUP_LOW_COST_WARM
                                   See AWS docs: https://aws.amazon.com/de/s3/storage-classes/
                                 minLength: 1
                                 pattern: ^[a-zA-Z0-9._/-]+$
@@ -17926,7 +17979,7 @@ spec:
                             - dataPoolName
                             - name
                             type: object
-                          maxItems: 10
+                          maxItems: 32
                           type: array
                       required:
                       - dataPoolName
@@ -34469,8 +34522,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-cmd-reporter
@@ -34485,8 +34538,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-default
@@ -34501,8 +34554,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-mgr
@@ -34517,8 +34570,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-nvmeof
@@ -34533,8 +34586,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-osd
@@ -34549,8 +34602,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-purge-osd
@@ -34577,8 +34630,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-rgw
@@ -34593,8 +34646,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-system
@@ -34653,8 +34706,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-cmd-reporter
@@ -34699,8 +34752,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-mgr
@@ -34820,8 +34873,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-osd
@@ -34866,8 +34919,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-purge-osd
@@ -34998,8 +35051,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-system
@@ -35659,8 +35712,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-cluster-mgmt
@@ -35695,8 +35748,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-global
@@ -35904,8 +35957,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-mgr-cluster
@@ -35956,8 +36009,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-mgr-system
@@ -35980,8 +36033,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-object-bucket
@@ -36046,8 +36099,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-osd
@@ -36379,8 +36432,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-system
@@ -36491,8 +36544,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-cluster-mgmt
@@ -36515,8 +36568,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-cmd-reporter
@@ -36553,8 +36606,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-mgr
@@ -36577,8 +36630,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-mgr-system
@@ -36629,8 +36682,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-osd
@@ -36653,8 +36706,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-purge-osd
@@ -36705,8 +36758,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-system
@@ -36797,8 +36850,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-global
@@ -36820,8 +36873,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-mgr-cluster
@@ -36843,8 +36896,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-object-bucket
@@ -36866,8 +36919,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-osd
@@ -36915,8 +36968,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-system
@@ -36948,8 +37001,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-operator-config
@@ -36972,8 +37025,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-csi-operator-image-set-configmap
@@ -37071,8 +37124,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: rook-ceph
     app.kubernetes.io/part-of: rook-ceph-operator
-    app.kubernetes.io/version: v1.21.2
-    helm.sh/chart: rook-ceph-1.21.2
+    app.kubernetes.io/version: v1.21.3
+    helm.sh/chart: rook-ceph-1.21.3
     operator: rook
     storage-backend: ceph
   name: rook-ceph-operator
@@ -37092,7 +37145,7 @@ spec:
         prometheus.io/scrape: "true"
       labels:
         app: rook-ceph-operator
-        helm.sh/chart: rook-ceph-1.21.2
+        helm.sh/chart: rook-ceph-1.21.3
     spec:
       containers:
       - args:
@@ -37123,7 +37176,7 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: metadata.namespace
-        image: ghcr.io/rook/ceph:v1.21.2
+        image: ghcr.io/rook/ceph:v1.21.3
         imagePullPolicy: IfNotPresent
         name: rook-ceph-operator
         resources:
@@ -37185,7 +37238,7 @@ spec:
         env:
         - name: CEPH_ARGS
           value: --id healthchecker
-        image: quay.io/ceph/ceph:v20.2.5@sha256:4337ac8ac81d40df136e5eac92ca53bb52360a5e039f3d1f7935e729eb5ef42c
+        image: quay.io/ceph/ceph:v20.2.6@sha256:63c595a2a5f2734e809a4581fe797e0415e1c868888bc78fcd4c80ac2cc1909b
         name: rook-ceph-tools
         resources:
           limits:
@@ -37209,7 +37262,7 @@ spec:
           EOF
           printf '[%s]\nkey = %s\n' "$(cat /etc/rook-mon/ceph-username)" "$(cat /etc/rook-mon/ceph-secret)" > /etc/ceph/keyring
           chmod 600 /etc/ceph/keyring
-        image: quay.io/ceph/ceph:v20.2.5@sha256:4337ac8ac81d40df136e5eac92ca53bb52360a5e039f3d1f7935e729eb5ef42c
+        image: quay.io/ceph/ceph:v20.2.6@sha256:63c595a2a5f2734e809a4581fe797e0415e1c868888bc78fcd4c80ac2cc1909b
         name: config-init
         volumeMounts:
         - mountPath: /etc/ceph
