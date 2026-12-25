@@ -1,0 +1,85 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: route-hostnames
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [gateway.networking.k8s.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [httproutes, grpcroutes, tlsroutes]
+  matchConditions:
+    - name: attaches-across-namespaces
+      expression: object.spec.?parentRefs.orValue([]).exists(p, has(p.namespace) && p.namespace != object.metadata.namespace)
+  variables:
+    - name: delegated
+      expression: >-
+        (has(namespaceObject.metadata.annotations) && 'gateway-hostnames' in namespaceObject.metadata.annotations
+        ? namespaceObject.metadata.annotations['gateway-hostnames'] : '').split(',').map(h, h.trim())
+  validations:
+    - expression: object.spec.?hostnames.orValue([]).size() > 0
+      message: a route at the shared gateway needs hostnames
+    - expression: object.spec.?hostnames.orValue([]).all(h, h in variables.delegated)
+      message: hostname is not in the gateway-hostnames annotation of this namespace
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: route-hostnames
+spec:
+  policyName: route-hostnames
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        gateway-access: tenant
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: gateway-class
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [gateway.networking.k8s.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [gateways]
+  validations:
+    - expression: object.metadata.namespace == 'gateway' || object.spec.gatewayClassName == 'istio-waypoint'
+      message: gateways run in namespace gateway, other namespaces get an istio-waypoint at most
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: gateway-class
+spec:
+  policyName: gateway-class
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: referencegrant-targets
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [gateway.networking.k8s.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [referencegrants]
+  validations:
+    - expression: object.spec.to.all(t, has(t.name) && t.name != '')
+      message: a ReferenceGrant names each target, it never opens a whole kind
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: referencegrant-targets
+spec:
+  policyName: referencegrant-targets
+  validationActions: [Deny]
