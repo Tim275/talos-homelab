@@ -1,0 +1,94 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: harbor-ghcr-replication
+  namespace: harbor
+spec:
+  schedule: "*/30 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1200
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: replicate
+              image: docker.io/alpine/k8s
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              env:
+                - name: API
+                  value: http://harbor.harbor.svc.cluster.local/api/v2.0
+                - name: HARBOR_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: harbor-secrets
+                      key: HARBOR_ADMIN_PASSWORD
+                - name: PROJECT
+                  value: drova
+                # ghcr has no catalog, so every repository is named
+                - name: SOURCE
+                  value: tim275/drova/{api-gateway,user-service,trip-service,driver-service,payment-service,chat-service,frontend}
+                # the .sig tags carry the signatures the admission policy checks
+                - name: TAGS
+                  value: "{v*,sha256-*.sig}"
+                - name: SKIP_TAGS
+                  value: "v0.{?,1?,2[0-3]}.*"
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+              command: ["/bin/bash", "-ceu"]
+              args:
+                - |
+                  set -o pipefail
+                  umask 077; printf 'user = "admin:%s"\n' "$HARBOR_PASSWORD" > /tmp/harbor.curlrc
+                  api() { curl -fsS -K /tmp/harbor.curlrc -H 'Content-Type: application/json' "$@"; }
+                  id_of() { api "$API/$1?page_size=100" | jq -r --arg n "$2" '.[] | select(.name == $n) | .id'; }
+
+                  registry=$(id_of registries ghcr)
+                  if [ -z "$registry" ]; then
+                    api "$API/registries" -d '{"name": "ghcr", "type": "github-ghcr", "url": "https://ghcr.io"}'
+                    registry=$(id_of registries ghcr)
+                  fi
+
+                  name="ghcr-$PROJECT"
+                  jq -nc --arg n "$name" --argjson r "$registry" --arg p "$PROJECT" --arg s "$SOURCE" --arg t "$TAGS" --arg x "$SKIP_TAGS" '{
+                    name: $n, src_registry: {id: $r}, dest_namespace: $p, dest_namespace_replace_count: -1,
+                    trigger: {type: "manual"}, enabled: true, override: true,
+                    filters: [{type: "name", value: $s}, {type: "tag", value: $t, decoration: "matches"}, {type: "tag", value: $x, decoration: "excludes"}]
+                  }' > /tmp/policy.json
+                  policy=$(id_of replication/policies "$name")
+                  if [ -z "$policy" ]; then
+                    api "$API/replication/policies" -d @/tmp/policy.json
+                    policy=$(id_of replication/policies "$name")
+                  else
+                    api -X PUT "$API/replication/policies/$policy" -d @/tmp/policy.json
+                  fi
+
+                  run=$(api -o /dev/null -w '%header{location}' "$API/replication/executions" -d "{\"policy_id\": $policy}")
+                  run=${run##*/}
+                  while state=$(api "$API/replication/executions/$run") && [ "$(jq -r .status <<<"$state")" = InProgress ]; do sleep 5; done
+                  jq -c '{status, status_text, total, succeed, failed}' <<<"$state"
+                  [ "$(jq -r .status <<<"$state")" = Succeed ]
+          volumes:
+            - name: tmp
+              emptyDir: {}
