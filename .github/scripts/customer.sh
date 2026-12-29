@@ -53,6 +53,9 @@ due() {
   done
   [ -n "$found" ] && ! grep -q "^customer/resume-$1-" <<< "$open"
 }
+same_order() {
+  [ "$(yq '.spec.address + " " + (.spec.services | sort | join(" "))' "$(orders "$1")/$file")" = "$wanted" ]
+}
 main_now() {
   git fetch -q --depth 1 origin main
   git reset -q --hard FETCH_HEAD
@@ -108,7 +111,7 @@ case $ACTION in
     for e in $environments; do
       now=$(state "$e")
       case $now in
-        active) [ "$(yq '.spec.address + " " + (.spec.services | sort | join(" "))' "$(orders "$e")/$file")" = "$wanted" ] || die "$CUSTOMER already exists in $e with another order" ;;
+        active) same_order "$e" || die "$CUSTOMER already exists in $e with another order" ;;
         suspended) die "$CUSTOMER is cancelled in $e, use resume" ;;
       esac
       for f in "$(orders "$e")"/*.yaml; do
@@ -144,6 +147,12 @@ for b in $(grep -E "^customer/[a-z]+-$CUSTOMER-[0-9]+-(staging|prod)$" <<< "$ope
 done
 
 main_now
+if [ "$ACTION" = create ]; then
+  for e in $environments; do
+    now=$(state "$e")
+    [ "$now" != active ] || same_order "$e" || die "another order of $CUSTOMER was just merged in $e"
+  done
+fi
 start=$(git rev-parse HEAD)
 for e in $environments; do
   now=$(state "$e")

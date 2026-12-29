@@ -24,6 +24,8 @@ case "$1 $2" in
     echo OPEN > "$O/prs/${head//\//@}"
     echo "https://x/$head" ;;
   "pr close")
+    [ -z "${BEFORE_CLOSE:-}" ] || bash -c "$BEFORE_CLOSE" >&2
+    [ -z "${CLOSE_FAILS:-}" ] || exit 1
     [ "$(cat "$pr" 2>/dev/null)" = OPEN ] || { echo "cannot close $3" >&2; exit 1; }
     echo CLOSED > "$pr"
     git push -q origin --delete "$3" ;;
@@ -40,6 +42,17 @@ case "$*" in
   *blobs*) cat "$O/package.tgz" ;;
 esac
 CURL
+real_git=$(command -v git)
+export real_git
+cat > "$O/bin/git" <<'GIT'
+#!/usr/bin/env bash
+case "$*" in
+  *fetch*customer/create-*|*ls-remote*customer/create-*)
+    [ -z "${UNREADABLE:-}" ] || exit 128
+    [ -z "${BEFORE_FETCH:-}" ] || bash -c "$BEFORE_FETCH" >&2 ;;
+esac
+exec "$real_git" "$@"
+GIT
 cat > "$O/bin/date" <<'DATE'
 #!/usr/bin/env bash
 case "$*" in *"30 days ago"*) echo 2026-01-31 ;; *) echo 2026-03-01 ;; esac
@@ -99,6 +112,14 @@ cancelled() { # customer address suspended-at
   done
   commit cancelled
 }
+drop() { # environments pattern
+  for e in $1; do
+    f=$O/seed/kubernetes/customers/$e/k100.yaml
+    grep -v "$2" "$f" > "$O/tmp"
+    cp "$O/tmp" "$f"
+  done
+  commit drop
+}
 address() { sed -n 's/^  address: //p'; }
 
 # repeated and replaced orders
@@ -155,6 +176,18 @@ reset; run create k200 beta
 AFTER_LIST="$O/merge create-k200" run create k300 beta; ok "  same address" 1 $rc
 live k100 acme; run create k200 beta; run delete k100; merge delete-k100; run create k300 acme; ok "address free after delete" 0 $rc
 
+reset; run create k200 beta
+BEFORE_FETCH="$O/merge create-k200" run create k300 beta; ok "  merged before its branch is read" 1 $rc
+reset; run create k200 beta; UNREADABLE=1 run create k300 beta; ok "branch not readable" 1 $rc
+reset; run create k100 acme
+BEFORE_CLOSE="$O/merge create-k100-*-staging" run cancel k100; ok "merged while closing" "0 cancel-k100-staging" "$rc $(prs)"
+for e in staging prod; do
+  reset; run create k100 acme
+  BEFORE_CLOSE="$O/merge create-k100-*-$e" run create k100 beta; ok "old order merged in $e while closing" 1 $rc
+done
+live k100 acme; run cancel k100; CLOSE_FAILS=1 run resume k100; ok "close fails" 1 $rc
+live k100 acme; : > "$O/auto"; run cancel k100; ok "prod never merges itself" 0 "$(grep -c -- -prod "$O/auto")"
+
 # purge
 cancelled k100 acme 2026-01-31; run due; ok "due after 30 days" k100 "$out"
 AUTOMERGE=true run delete k100; ok "purge" "0 delete-k100-prod delete-k100-staging 2" "$rc $(prs) $(grep -c -- '--auto --rebase' "$O/auto")"
@@ -164,6 +197,8 @@ cancelled k100 acme 2026-01-01; run resume k100; run due; ok "not due while resu
 AUTOMERGE=true run delete k100; ok "  resume stays open" "0 resume-k100-prod resume-k100-staging" "$rc $(prs)"
 merge customer; AUTOMERGE=true run delete k100; ok "  nor after the resume" "0 " "$rc $(prs)"
 cancelled k100 acme 2026-01-01; rm "$O/seed/kubernetes/customers/prod/k100.yaml"; commit "staging only"; run due; ok "staging only is due" k100 "$out"
+cancelled k100 acme 2026-01-01; drop prod 'suspended: true'; run due; ok "active in prod is not due" "0 " "$rc $out"
+cancelled k100 acme 2026-01-01; drop 'staging prod' suspended-at; run due; ok "without a date is not due" "0 " "$rc $out"
 reset; run due; ok "no customers" "0 " "$rc $out"
 
 echo "customer.sh: $passed passed, $failed failed"

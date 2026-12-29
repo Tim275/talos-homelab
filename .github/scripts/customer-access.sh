@@ -207,6 +207,7 @@ if [ -n "$uid" ]; then
       report "$ACTION: existing account added to $CUSTOMER, no mail needed"
       exit 0
     fi
+    [ "$ACTION" = invite ] || { report "$ACTION: already a user of $CUSTOMER, nothing changed"; exit 0; }
     # lost phone: old code, password and sessions end now, not when the mail is used
     otps=$(list "/users/$uid/credentials" | jq -r '.[] | select(.type == "otp") | .id')
     for id in $otps; do
