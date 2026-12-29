@@ -49,6 +49,18 @@ spec:
             description: "node-exporter on Proxmox host down >5min — host (and its VMs) likely offline."
             action: "Check the Proxmox host ({{ if $labels.instance }}{{ $labels.instance }}{{ else }}alle: kein proxmox-host-node-Target mehr{{ end }}) physically; SSH it; its VMs are down too — full-host outage."
 
+        - alert: ProxmoxHostNICSlow
+          expr: 0 < node_network_speed_bytes{job="proxmox-host-node",device=~"nic0|enp101s0"} * 8 < 1e9
+          for: 10m
+          labels:
+            severity: warning
+            component: hypervisor
+          annotations:
+            dashboard_url: "/d/proxmox-cluster"
+            summary: "{{ $labels.instance }} NIC {{ $labels.device }} at {{ $value | humanize }}bit/s"
+            description: "Link is up but negotiated below 1 Gbit/s. Image pulls and Ceph replication stall."
+            action: "SSH host; 'ethtool -r {{ $labels.device }}' renegotiates; then check cable and switch port."
+
         - alert: ProxmoxZfsPoolCritical
           expr: node_zfs_zpool_state{job="proxmox-host-node",state=~"faulted|unavail|suspended|removed"} == 1
           for: 5m

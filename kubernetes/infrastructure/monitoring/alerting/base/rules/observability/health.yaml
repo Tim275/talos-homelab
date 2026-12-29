@@ -128,14 +128,14 @@ spec:
             action: "kubectl -n gateway describe pod -l app.kubernetes.io/name=envoy; if Reason=Completed it's a Talos-eviction race — check node pressure."
 
         - alert: LokiDown
-          expr: absent(up{job=~".*loki.*"}) or up{job=~".*loki.*"} == 0
+          expr: absent(up{job="monitoring/loki"}) or up{job="monitoring/loki"} == 0
           for: 10m
           labels:
             severity: warning
             component: observability
           annotations:
             dashboard_url: "/d/loki-stack"
-            summary: 'Loki {{ or $labels.job "(no target)" }} down'
+            summary: "Loki down"
             description: "Log store unreachable >10min — log ingestion/query unavailable (metrics-alerting unaffected)."
             action: "kubectl -n monitoring get pod -l app.kubernetes.io/name=loki + logs; check its object-store (Ceph-RGW) backend."
 
@@ -168,14 +168,14 @@ spec:
             action: "kubectl -n monitoring logs -l app.kubernetes.io/component=single-binary --since=30m | grep -i notif"
 
         - alert: VectorPipelineDown
-          expr: absent(up{job=~".*vector.*"}) or up{job=~".*vector.*"} == 0
+          expr: absent(up{job="vector-aggregator"}) or absent(up{job="monitoring/vector-agent"}) or up{job=~".*vector.*"} == 0
           for: 10m
           labels:
             severity: warning
             component: observability
           annotations:
             dashboard_url: "/d/vector-throughput"
-            summary: 'Vector log-shipper {{ or $labels.instance "(no target)" }} down'
+            summary: 'Vector log-shipper {{ or $labels.instance $labels.job }} down'
             description: "Vector agent/aggregator down >10min — pod logs not shipped to Loki/Elasticsearch."
             action: "kubectl -n elastic-system get pod -l app.kubernetes.io/name=vector + logs; restart the agent/aggregator."
 

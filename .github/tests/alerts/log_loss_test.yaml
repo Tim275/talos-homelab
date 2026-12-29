@@ -1,0 +1,16 @@
+rule_files:
+  - .rules.generated.yaml
+evaluation_interval: 1m
+tests:
+  # Verlust in Schueben alle 8 min
+  - interval: 1m
+    input_series:
+      - series: 'loki_write_dropped_entries_total{pod="alloy-a"}'
+        values: '0x7 1000x7 2000x7 3000x7 4000x7 5000x7 6000x7'
+      # ein Schub beim Booten
+      - series: 'loki_write_dropped_entries_total{pod="alloy-b"}'
+        values: '0x7 1000x60'
+    promql_expr_test:
+      - expr: count by (pod) (ALERTS{alertname="AlloyDroppingLogs",alertstate="firing"})
+        eval_time: 40m
+        exp_samples: [{labels: '{pod="alloy-a"}', value: 1}]

@@ -93,7 +93,7 @@ spec:
             action: "Check what's writing so much (event churn, CRD spam); consider talosctl -n ctrl-0 etcd defrag."
 
         - alert: etcdDatabaseHighFragmentationRatio
-          expr: (last_over_time(etcd_mvcc_db_total_size_in_use_in_bytes{job=~".*etcd.*"}[5m]) / last_over_time(etcd_mvcc_db_total_size_in_bytes{job=~".*etcd.*"}[5m])) < 0.5 and etcd_mvcc_db_total_size_in_use_in_bytes{job=~".*etcd.*"} > 104857600
+          expr: (last_over_time(etcd_mvcc_db_total_size_in_use_in_bytes{job=~".*etcd.*"}[5m]) / last_over_time(etcd_mvcc_db_total_size_in_bytes{job=~".*etcd.*"}[5m])) < 0.5 and etcd_mvcc_db_total_size_in_bytes{job=~".*etcd.*"} > 1073741824
           for: 10m
           labels:
             severity: warning
@@ -139,55 +139,31 @@ spec:
       interval: 1m
       rules:
         - alert: KubeSchedulerDown
-          expr: absent(up{job="kube-scheduler"})
+          expr: absent(up{job="kube-scheduler"}) or up{job="kube-scheduler"} == 0
           for: 15m
           labels:
             severity: critical
             component: control-plane
           annotations:
             runbook_url: "https://github.com/Tim275/talos-homelab/blob/main/docs/runbooks/control-plane.md#kubeschedulerdown"
-            summary: "kube-scheduler has disappeared from Prometheus target discovery"
+            summary: "kube-scheduler down for >15m"
             dashboard_url: "/d/k8s-cluster-overview"
             description: "No new pods can be scheduled — existing pods keep running, but nothing new gets placed."
             action: "kubectl -n kube-system logs kube-scheduler-ctrl-0; without API: talosctl -n 192.168.0.101 containers -k | grep kube-scheduler, then talosctl logs -k <id>."
-
-        - alert: KubeSchedulerInstanceUnreachable
-          expr: up{job="kube-scheduler"} == 0
-          for: 15m
-          labels:
-            severity: warning
-            component: control-plane
-          annotations:
-            summary: "kube-scheduler instance unreachable for >15m"
-            dashboard_url: "/d/k8s-cluster-overview"
-            description: "Metrics endpoint unreachable — scheduler may still be running but degraded."
-            action: "talosctl -n ctrl-0 logs kube-scheduler; check port 10259 reachability."
 
     - name: kube-controller-manager
       interval: 1m
       rules:
         - alert: KubeControllerManagerDown
-          expr: absent(up{job="kube-controller-manager"})
+          expr: absent(up{job="kube-controller-manager"}) or up{job="kube-controller-manager"} == 0
           for: 15m
           labels:
             severity: critical
             component: control-plane
           annotations:
             runbook_url: "https://github.com/Tim275/talos-homelab/blob/main/docs/runbooks/control-plane.md#kubecontrollermanagerdown"
-            summary: "kube-controller-manager has disappeared from Prometheus target discovery"
+            summary: "kube-controller-manager down for >15m"
             dashboard_url: "/d/k8s-cluster-overview"
             description: "Reconcile loops stopped — Deployments/Jobs/ReplicaSets stop converging to desired state."
             action: "kubectl -n kube-system logs kube-controller-manager-ctrl-0; without API: talosctl -n 192.168.0.101 containers -k | grep kube-controller-manager, then talosctl logs -k <id>."
-
-        - alert: KubeControllerManagerInstanceUnreachable
-          expr: up{job="kube-controller-manager"} == 0
-          for: 15m
-          labels:
-            severity: warning
-            component: control-plane
-          annotations:
-            summary: "kube-controller-manager instance unreachable for >15m"
-            dashboard_url: "/d/k8s-cluster-overview"
-            description: "Metrics endpoint unreachable — controller-manager may still be running but degraded."
-            action: "talosctl -n ctrl-0 logs kube-controller-manager; check port 10257 reachability."
 #

@@ -1,0 +1,28 @@
+rule_files:
+  - .rules.generated.yaml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      # SATA-Platte kennt critical_warning nicht
+      - series: 'smartctl_device_smart_status{instance="h",device="sda"}'
+        values: '0x60'
+      # NVMe, nur Temperatur
+      - series: 'smartctl_device_smart_status{instance="h",device="nvme0"}'
+        values: '0x60'
+      - series: 'smartctl_device_critical_warning{instance="h",device="nvme0"}'
+        values: '2x60'
+      # 10 Mbit, 1 Gbit, kein Link
+      - series: 'node_network_speed_bytes{job="proxmox-host-node",instance="a",device="nic0"}'
+        values: '1.25e6x60'
+      - series: 'node_network_speed_bytes{job="proxmox-host-node",instance="b",device="nic0"}'
+        values: '1.25e8x60'
+      - series: 'node_network_speed_bytes{job="proxmox-host-node",instance="c",device="nic0"}'
+        values: '-125000x60'
+    promql_expr_test:
+      - expr: count by (device) (ALERTS{alertname="SSDSmartHealthFailed",alertstate="firing"})
+        eval_time: 30m
+        exp_samples: [{labels: '{device="sda"}', value: 1}]
+      - expr: count by (instance) (ALERTS{alertname="ProxmoxHostNICSlow",alertstate="firing"})
+        eval_time: 30m
+        exp_samples: [{labels: '{instance="a"}', value: 1}]

@@ -2,7 +2,7 @@ rule_files:
   - .rules.generated.yaml
 evaluation_interval: 1m
 tests:
-  # 25 h ohne Erfolg → feuert; 14 h → noch nicht
+  # 27 h ohne Erfolg → feuert; 14 h → noch nicht
   - interval: 1m
     input_series:
       - series: 'velero_schedule_info{schedule="volumes-apps-daily",phase="Enabled"}'
@@ -10,7 +10,7 @@ tests:
       - series: 'velero_schedule_info{schedule="objects-cluster-daily",phase="Enabled"}'
         values: '1x30'
       - series: 'velero_backup_last_successful_timestamp{schedule="volumes-apps-daily"}'
-        values: '-90000x30'
+        values: '-97200x30'
       - series: 'velero_backup_last_successful_timestamp{schedule="objects-cluster-daily"}'
         values: '-50400x30'
       - series: 'velero_backup_attempt_total{schedule="volumes-apps-daily"}'
@@ -26,9 +26,31 @@ tests:
             exp_annotations:
               runbook_url: "https://github.com/Tim275/talos-homelab/blob/main/docs/runbooks/storage.md#veleronorecentbackup"
               dashboard_url: "/d/velero-overview"
-              summary: "Kein erfolgreiches Velero-Backup für volumes-apps-daily seit 1d 1h 20m 0s"
-              description: "RPO überschritten: seit 24 h kein Erfolg. PartiallyFailed zählt nicht als Erfolg."
+              summary: "Kein erfolgreiches Velero-Backup für volumes-apps-daily seit 1d 3h 20m 0s"
+              description: "RPO überschritten: seit 26 h kein Erfolg. PartiallyFailed zählt nicht als Erfolg."
               action: "velero backup get ; velero backup logs <name> ; check RGW bucket quota + creds"
+  # Fehlschlag 03:35, um 07:00 nach der Nachtruhe noch aktiv
+  - interval: 1m
+    input_series:
+      - series: 'velero_backup_partial_failure_total{schedule="locked-weekly"}'
+        values: '0x5 1x600'
+      - series: 'velero_backup_failure_total{schedule="locked-weekly"}'
+        values: '0x605'
+    alert_rule_test:
+      - eval_time: 3h30m
+        alertname: VeleroBackupPartialFailure
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: backup
+              schedule: locked-weekly
+            exp_annotations:
+              dashboard_url: "/d/velero-overview?var-schedule=locked-weekly"
+              summary: "Velero-Backup von locked-weekly teilweise oder ganz gescheitert"
+              description: "Welches Volume fehlt: kubectl get podvolumebackups -n velero -l velero.io/schedule-name=locked-weekly"
+      - eval_time: 9h
+        alertname: VeleroBackupPartialFailure
+        exp_alerts: []
   # entfernter Wochen-Plan: alte Serie ohne schedule_info → still
   - interval: 1m
     input_series:

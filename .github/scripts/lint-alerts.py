@@ -11,6 +11,7 @@ zombie) before the 2026-07-14 consolidation — this check keeps the inventory s
 Deliberate exceptions go into LOCATION_WHITELIST (repo-relative path prefixes).
 """
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -84,6 +85,10 @@ def check_annotations(rule_doc: dict) -> list[str]:
                 missing.append(
                     f"labels.severity={severity!r} (must be one of {sorted(VALID_SEVERITIES)})"
                 )
+            # kube_*-Gauges entstehen erst beim Ereignis mit Wert 1, increase/rate bleibt 0
+            for metric in re.findall(r"\b(?:increase|i?rate)\s*\(\s*\(*\s*(kube_\w+)", str(rule.get("expr"))):
+                if not metric.endswith("_total"):
+                    missing.append(f"increase/rate on gauge {metric}")
             if missing:
                 violations.append(f"{alert_name}: {', '.join(missing)}")
     return violations

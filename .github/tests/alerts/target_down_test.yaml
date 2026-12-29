@@ -1,0 +1,44 @@
+rule_files:
+  - .rules.generated.yaml
+evaluation_interval: 1m
+tests:
+  # alle Ziele da, alle 0
+  - interval: 1m
+    input_series:
+      - series: 'up{job="kube-scheduler",instance="a"}'
+        values: '0x60'
+      - series: 'up{job="kube-controller-manager",instance="a"}'
+        values: '0x60'
+      - series: 'up{job="cloudflared/cloudflared",instance="a"}'
+        values: '0x60'
+      - series: 'up{job="cloudflared/cloudflared",instance="b"}'
+        values: '0x60'
+      - series: 'up{job="kubelet",metrics_path="/metrics",instance="a"}'
+        values: '0x60'
+      - series: 'kube_node_info{job="kube-state-metrics",node="a"}'
+        values: '1x60'
+      - series: 'up{job="vector-agent"}'
+        values: '1x60'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname=~"KubeSchedulerDown|KubeControllerManagerDown|CloudflaredAllDown|KubeletScrapeTargetsManyDown"})
+        eval_time: 20m
+        exp_samples:
+          - {labels: '{alertname="KubeSchedulerDown",severity="critical"}', value: 1}
+          - {labels: '{alertname="KubeControllerManagerDown",severity="critical"}', value: 1}
+          - {labels: '{alertname="CloudflaredAllDown",severity="critical"}', value: 1}
+          - {labels: '{alertname="KubeletScrapeTargetsManyDown",severity="warning"}', value: 1}
+      # Aggregator fehlt, Agent lebt
+      - expr: count(ALERTS{alertname="VectorPipelineDown",alertstate="firing",job="vector-aggregator"})
+        eval_time: 20m
+        exp_samples: [{value: 1}]
+  # einer von zwei Tunneln reicht
+  - interval: 1m
+    input_series:
+      - series: 'up{job="cloudflared/cloudflared",instance="a"}'
+        values: '0x60'
+      - series: 'up{job="cloudflared/cloudflared",instance="b"}'
+        values: '1x60'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="CloudflaredAllDown"})
+        eval_time: 20m
+        exp_samples: []
