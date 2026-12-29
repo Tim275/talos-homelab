@@ -16,8 +16,11 @@ KC=${KC:-http://keycloak-service.keycloak.svc.cluster.local:8080}
 REALM=customers
 domain=$(sed -n 's/^  domain: //p' kubernetes/platform/automation/crossplane/overlays/prod/environment.yaml)
 
+# staging merges itself, so it shows the latest order first
 cancelled() {
-  grep -qsx '  suspended: true' "kubernetes/customers/prod/$1.yaml" "kubernetes/customers/staging/$1.yaml"
+  f=kubernetes/customers/staging/$1.yaml
+  [ -e "$f" ] || f=kubernetes/customers/prod/$1.yaml
+  grep -qsx '  suspended: true' "$f"
 }
 die() { echo "$1" >&2; exit 1; }
 report() { echo "$1" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
@@ -66,12 +69,12 @@ secret=${CLIENT_SECRET:-}
 if [ -z "$secret" ]; then
   sa=/var/run/secrets/kubernetes.io/serviceaccount
   secret=$(curl -sSf --cacert $sa/ca.crt -H "Authorization: Bearer $(cat $sa/token)" \
-    https://kubernetes.default.svc/api/v1/namespaces/keycloak/secrets/keycloak-customer-invite-client-secret | jq -r '.data.clientSecret // ""' | base64 -d)
+    https://kubernetes.default.svc/api/v1/namespaces/keycloak/secrets/keycloak-customer-invite-client-secret | jq -r '.data.clientSecret // ""' | base64 -d) || die "client secret of customer-invite not readable"
 fi
 [ -n "$secret" ] || die "client secret of customer-invite not readable"
 echo "::add-mask::$secret"
 token=$(curl -sSf --max-time 30 -d grant_type=client_credentials -d client_id=customer-invite --data-urlencode "client_secret=$secret" \
-  "$KC/realms/$REALM/protocol/openid-connect/token" | jq -r '.access_token // ""')
+  "$KC/realms/$REALM/protocol/openid-connect/token" | jq -r '.access_token // ""') || die "login as customer-invite failed"
 [ -n "$token" ] || die "login as customer-invite failed"
 echo "::add-mask::$token"
 
@@ -125,16 +128,23 @@ if [ "$ACTION" = expire ]; then
       expired=$((expired + 1))
     done
   done
-  # delete locks the users, the group goes with the synced order
-  gone=0
-  ids=$(list "/users?enabled=false&max=10000" | jq -r '.[] | select(.username | startswith("service-account-") | not) | .id')
-  for id in $ids; do
+  # no group means no customer: locked in one night, removed in the next
+  locked=0 gone=0
+  users=$(list "/users?max=10000" | jq -r '.[] | select(.username | startswith("service-account-") | not) | "\(.id) \(.enabled)"')
+  while read -r id enabled; do
+    [ -n "$id" ] || continue
     n=$(list "/users/$id/groups" | jq length)
     [ "$n" = 0 ] || continue
-    api DELETE "/users/$id"
-    gone=$((gone + 1))
-  done
-  report "expire: $expired invitations never accepted, $gone locked users without a customer, both removed"
+    if [ "$enabled" = false ]; then
+      api DELETE "/users/$id"
+      gone=$((gone + 1))
+    else
+      set_enabled "$id" false
+      api POST "/users/$id/logout"
+      locked=$((locked + 1))
+    fi
+  done <<< "$users"
+  report "expire: $expired invitations never accepted and $gone locked users without a customer removed, $locked users without a customer locked"
   exit 0
 fi
 
@@ -178,7 +188,9 @@ if [ "$ACTION" = remove-user ]; then
   n=$(jq -n --argjson g "$groups" '$g | length')
   if [ "$n" -gt 1 ]; then
     leave_group "$uid"
-    report "remove-user: 1 user taken out of $CUSTOMER, account kept for other customers"
+    other=$(served_elsewhere "$uid")
+    [ "$other" = true ] || set_enabled "$uid" false
+    report "remove-user: 1 user taken out of $CUSTOMER, account kept for other customers, enabled=$other"
   else
     api DELETE "/users/$uid"
     report "remove-user: 1 user of $CUSTOMER deleted"
@@ -195,6 +207,14 @@ if [ -n "$uid" ]; then
       report "$ACTION: existing account added to $CUSTOMER, no mail needed"
       exit 0
     fi
+    # lost phone: old code, password and sessions end now, not when the mail is used
+    otps=$(list "/users/$uid/credentials" | jq -r '.[] | select(.type == "otp") | .id')
+    for id in $otps; do
+      api DELETE "/users/$uid/credentials/$id"
+    done
+    random=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+    printf '{"type":"password","temporary":false,"value":"%s"}' "$random" | api PUT "/users/$uid/reset-password" -d @-
+    api POST "/users/$uid/logout"
   elif [ "$accepted" = false ]; then
     # a new user id makes older links useless
     api DELETE "/users/$uid"
@@ -205,9 +225,12 @@ if [ -n "$uid" ]; then
 fi
 if [ -z "$uid" ]; then
   user=$(jq -cn --arg e "$EMAIL" --arg c "/$CUSTOMER" --argjson g "$groups" '{username: $e, email: $e, enabled: true, groups: ([$g[].path, $c] | unique)}')
-  api POST /users -d "$user"
-  uid=$(list /users -G --data-urlencode "email=$EMAIL" --data-urlencode exact=true | jq -r '.[0].id // empty')
-  [ -n "$uid" ] || die "user was not created"
+  for _ in 1 2 3; do
+    ! api POST /users -d "$user" || break
+    sleep "${RETRY_WAIT:-5}"
+  done
+  uid=$(list /users -G --data-urlencode "email=$EMAIL" --data-urlencode exact=true | jq -r '.[0].id // empty') || uid=
+  [ -n "$uid" ] || die "user not created, run invite again for: $(jq -r --arg c "$CUSTOMER" '[$c, .[].path[1:]] | unique | join(" ")' <<< "$groups")"
 fi
 service=$(printf '%s\n' "$SERVICES" | sed -n 1p)
 redirect=$(jq -rn --arg u "https://$ADDRESS-$service.$domain/" '$u | @uri')

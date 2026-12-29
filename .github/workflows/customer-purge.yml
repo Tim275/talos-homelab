@@ -41,20 +41,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cutoff=$(date -u -d "30 days ago" +%Y-%m-%d)
-          resuming=$(gh pr list --limit 500 --json headRefName --jq '.[].headRefName | select(startswith("customer/resume-"))')
-          list=$(for f in kubernetes/customers/prod/*.yaml; do
-            [ -e "$f" ] || continue
-            c=$(basename "$f" .yaml)
-            staging=kubernetes/customers/staging/$c.yaml
-            at=$(yq '.metadata.annotations."customers.tim275.github.io/suspended-at" // ""' "$f")
-            [ -n "$at" ] && [ "$(yq '.spec.suspended // false' "$f")" = true ] && [ ! "$at" \> "$cutoff" ] || continue
-            [ ! -e "$staging" ] || [ "$(yq '.spec.suspended // false' "$staging")" = true ] || continue
-            ! grep -q "^customer/resume-$c-" <<< "$resuming" || continue
-            echo "$c"
-          done | jq -Rsc 'split("\n") | map(select(length > 0))')
+          due=$(ACTION=due .github/scripts/customer.sh)
+          list=$(jq -Rsc 'split("\n") | map(select(length > 0))' <<< "$due")
           echo "customers=$list" >> "$GITHUB_OUTPUT"
-          echo "due for deletion (cancelled on or before $cutoff): $list" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "due for deletion (cancelled at least 30 days ago): $list" | tee -a "$GITHUB_STEP_SUMMARY"
 
   order:
     needs: due

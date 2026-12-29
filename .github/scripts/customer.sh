@@ -2,24 +2,18 @@
 set -euo pipefail
 shopt -s inherit_errexit
 export LC_ALL=C
-: "${ACTION:?}" "${CUSTOMER:?}"
+: "${ACTION:?}"
 
-CUSTOMER=$(printf '%s' "$CUSTOMER" | tr '[:upper:]' '[:lower:]')
+die() { echo "$1" >&2; exit 1; }
+CUSTOMER=$(printf '%s' "${CUSTOMER:-}" | tr '[:upper:]' '[:lower:]')
 customer_number='^[a-z]{1,5}[0-9]{2,12}$'
-[[ $CUSTOMER =~ $customer_number ]] || { echo "customer number invalid: $CUSTOMER"; exit 1; }
+[ "$ACTION" = due ] || [[ $CUSTOMER =~ $customer_number ]] || die "customer number invalid: $CUSTOMER"
 ADDRESS=$(printf '%s' "${ADDRESS:-}" | tr '[:upper:]' '[:lower:]')
 if [ "$ACTION" = create ]; then
-  [[ $ADDRESS =~ ^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$ ]] || { echo "address invalid or missing: $ADDRESS"; exit 1; }
-  ! [[ $ADDRESS =~ $customer_number ]] || { echo "address must be a name, not a customer number"; exit 1; }
+  [[ $ADDRESS =~ ^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$ ]] || die "address invalid or missing: $ADDRESS"
+  ! [[ $ADDRESS =~ $customer_number ]] || die "address must be a name, not a customer number"
 fi
 SERVICES=$(printf '%s' "${SERVICES:-}" | tr '[:upper:],' '[:lower:] ' | xargs -n1 | sort -u)
-digest=$(sed -n 's|.*/platform-api:[^@]*@\(sha256:[0-9a-f]*\).*|\1|p' kubernetes/platform/automation/crossplane/overlays/prod/configuration.yaml)
-repo=tim275/platform-api
-token=$(curl -fsS "https://ghcr.io/token?scope=repository:$repo:pull" | yq '.token')
-layer=$(curl -fsS -H "Authorization: Bearer $token" -H 'Accept: application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json' "https://ghcr.io/v2/$repo/manifests/${digest:?package digest not found}" | yq '.layers[] | select(.annotations."io.crossplane.xpkg" == "base") | .digest')
-allowed=$(curl -fsSL -H "Authorization: Bearer $token" "https://ghcr.io/v2/$repo/blobs/$layer" | tar -xzO package.yaml | yq 'select(.spec.names.kind == "Customer") | .spec.versions[0].schema.openAPIV3Schema.properties.spec.properties.services.items.enum[]')
-hint="allowed: $(printf '%s' "$allowed" | tr '\n' ' ')"
-
 environments='staging prod'
 file=$CUSTOMER.yaml
 orders() { echo "kubernetes/customers/$1"; }
@@ -30,50 +24,6 @@ state() {
   suspended=$(yq '.spec.suspended // false' "$f")
   if [ "$suspended" = true ]; then echo suspended; else echo active; fi
 }
-
-known=
-for e in $environments; do
-  now=$(state "$e")
-  [ "$now" = absent ] || known=true
-done
-open=$(gh pr list --limit 500 --json headRefName --jq '.[].headRefName | select(startswith("customer/"))')
-
-case $ACTION in
-  create)
-    target=active
-    [ -n "$SERVICES" ] || { echo "no services given, $hint"; exit 1; }
-    for s in $SERVICES; do
-      echo "$allowed" | grep -qx "$s" || { echo "unknown service: $s, $hint"; exit 1; }
-    done
-    wanted="$ADDRESS $(printf '%s' "$SERVICES" | tr '\n' ' ')"
-    for e in $environments; do
-      now=$(state "$e")
-      case $now in
-        active) [ "$(yq '.spec.address + " " + (.spec.services | sort | join(" "))' "$(orders "$e")/$file")" = "$wanted" ] || { echo "$CUSTOMER already exists in $e with another order"; exit 1; } ;;
-        suspended) echo "$CUSTOMER is cancelled in $e, use resume"; exit 1 ;;
-      esac
-      for f in "$(orders "$e")"/*.yaml; do
-        [ -e "$f" ] && [ "$f" != "$(orders "$e")/$file" ] || continue
-        a=$(yq '.spec.address // ""' "$f")
-        [ "$a" != "$ADDRESS" ] || { echo "address $ADDRESS is taken in $e"; exit 1; }
-      done
-    done
-    for b in $(echo "$open" | grep '^customer/create-' | grep -v "^customer/create-$CUSTOMER-" || true); do
-      git fetch -q --depth 1 origin "$b"
-      files=$(git ls-tree -r --name-only FETCH_HEAD kubernetes/customers)
-      for f in $files; do
-        case $f in *"/$file") continue ;; *.yaml) ;; *) continue ;; esac
-        a=$(git show "FETCH_HEAD:$f" | yq '.spec.address // ""')
-        [ "$a" != "$ADDRESS" ] || { echo "address $ADDRESS is already ordered in $b"; exit 1; }
-      done
-    done
-    ;;
-  cancel) target=suspended ;;
-  resume) target=active ;;
-  delete) target=absent ;;
-  *) echo "unknown action: $ACTION"; exit 1 ;;
-esac
-[ "$ACTION" = create ] || [ -n "$known" ] || { echo "$CUSTOMER does not exist"; exit 1; }
 
 apply_change() {
   f=$(orders "$1")/$file
@@ -91,16 +41,116 @@ apply_change() {
     delete) rm "$f" ;;
   esac
 }
+# every order of the customer was cancelled 30 days ago and none is being resumed
+due() {
+  found=
+  for e in $environments; do
+    f=$(orders "$e")/$1.yaml
+    [ -e "$f" ] || continue
+    found=true
+    at=$(yq '.metadata.annotations."customers.tim275.github.io/suspended-at" // ""' "$f")
+    [ "$(yq '.spec.suspended // false' "$f")" = true ] && [ -n "$at" ] && [ ! "$at" \> "$cutoff" ] || return 1
+  done
+  [ -n "$found" ] && ! grep -q "^customer/resume-$1-" <<< "$open"
+}
+main_now() {
+  git fetch -q --depth 1 origin main
+  git reset -q --hard FETCH_HEAD
+}
 
+# forks can use any branch name
+open=$(gh pr list --limit 500 --json headRefName,isCrossRepository --jq '.[] | select(.isCrossRepository | not) | .headRefName | select(startswith("customer/"))')
+cutoff=$(date -u -d "30 days ago" +%Y-%m-%d)
+
+if [ "$ACTION" = due ]; then
+  main_now
+  names=$(find kubernetes/customers -name '*.yaml' -exec basename {} .yaml \; | sort -u)
+  for c in $names; do if due "$c"; then echo "$c"; fi; done
+  exit 0
+fi
+
+if [ "$ACTION" = create ]; then
+  [ -n "$SERVICES" ] || die "no services given"
+  digest=$(sed -n 's|.*/platform-api:[^@]*@\(sha256:[0-9a-f]*\).*|\1|p' kubernetes/platform/automation/crossplane/overlays/prod/configuration.yaml)
+  repo=tim275/platform-api
+  token=$(curl -fsS "https://ghcr.io/token?scope=repository:$repo:pull" | yq '.token')
+  layer=$(curl -fsS -H "Authorization: Bearer $token" -H 'Accept: application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json' "https://ghcr.io/v2/$repo/manifests/${digest:?package digest not found}" | yq '.layers[] | select(.annotations."io.crossplane.xpkg" == "base") | .digest')
+  allowed=$(curl -fsSL -H "Authorization: Bearer $token" "https://ghcr.io/v2/$repo/blobs/$layer" | tar -xzO package.yaml | yq 'select(.spec.names.kind == "Customer") | .spec.versions[0].schema.openAPIV3Schema.properties.spec.properties.services.items.enum[]')
+  hint="allowed: $(printf '%s' "$allowed" | tr '\n' ' ')"
+  for s in $SERVICES; do
+    grep -qx "$s" <<< "$allowed" || die "unknown service: $s, $hint"
+  done
+  # branches before main, so an order merged in between is still seen
+  for b in $(grep '^customer/create-' <<< "$open" | grep -v "^customer/create-$CUSTOMER-" || true); do
+    if ! git fetch -q --depth 1 origin "$b"; then
+      rc=0
+      git ls-remote --exit-code origin "refs/heads/$b" > /dev/null || rc=$?
+      [ "$rc" = 2 ] || die "branch $b not readable"
+      continue
+    fi
+    c=${b#customer/create-}
+    a=$(git show "FETCH_HEAD:$(orders "${b##*-}")/${c%%-*}.yaml" | yq '.spec.address // ""')
+    [ "$a" != "$ADDRESS" ] || die "address $ADDRESS is already ordered in $b"
+  done
+fi
+
+main_now
+known=
+for e in $environments; do
+  now=$(state "$e")
+  [ "$now" = absent ] || known=true
+done
+
+case $ACTION in
+  create)
+    target=active
+    wanted="$ADDRESS $(printf '%s' "$SERVICES" | tr '\n' ' ')"
+    for e in $environments; do
+      now=$(state "$e")
+      case $now in
+        active) [ "$(yq '.spec.address + " " + (.spec.services | sort | join(" "))' "$(orders "$e")/$file")" = "$wanted" ] || die "$CUSTOMER already exists in $e with another order" ;;
+        suspended) die "$CUSTOMER is cancelled in $e, use resume" ;;
+      esac
+      for f in "$(orders "$e")"/*.yaml; do
+        [ -e "$f" ] && [ "$f" != "$(orders "$e")/$file" ] || continue
+        a=$(yq '.spec.address // ""' "$f")
+        [ "$a" != "$ADDRESS" ] || die "address $ADDRESS is taken in $e"
+      done
+    done
+    ;;
+  resume)
+    target=active
+    [ -n "$known" ] || die "$CUSTOMER does not exist"
+    ;;
+  cancel|delete)
+    target=suspended
+    [ "$ACTION" = cancel ] || target=absent
+    [ -n "$known" ] || grep -q "^customer/create-$CUSTOMER-" <<< "$open" || die "$CUSTOMER does not exist"
+    ;;
+  *) die "unknown action: $ACTION" ;;
+esac
+if [ "${AUTOMERGE:-}" = true ] && ! due "$CUSTOMER"; then
+  echo "$CUSTOMER is no longer due for deletion"
+  exit 0
+fi
+
+# the newest order replaces every open one of this customer, resume does not touch an unmerged create
+for b in $(grep -E "^customer/[a-z]+-$CUSTOMER-[0-9]+-(staging|prod)$" <<< "$open" || true); do
+  [[ $ACTION != resume || $b != customer/create-* ]] || continue
+  if ! gh pr close "$b" --delete-branch --comment "Replaced by $ACTION."; then
+    merged=$(gh pr view "$b" --json state --jq .state)
+    [ "$merged" = MERGED ] || die "$b is neither closed nor merged"
+  fi
+done
+
+main_now
 start=$(git rev-parse HEAD)
 for e in $environments; do
-  # the newest order replaces every open one of this customer
-  for b in $(echo "$open" | grep -E "^customer/[a-z]+-$CUSTOMER-[0-9]+-$e$" || true); do
-    gh pr close "$b" --delete-branch --comment "Replaced by $ACTION."
-  done
   now=$(state "$e")
   if [ "$now" = "$target" ] || { [ "$now" = absent ] && [ "$ACTION" != create ]; }; then
-    echo "$e: $CUSTOMER is already $now, no pull request needed"
+    hint=
+    [ "$ACTION" != resume ] || [ "$now" != absent ] || hint=', order it again with create'
+    echo "$e: $CUSTOMER is already $now, no pull request needed$hint"
     continue
   fi
   branch=customer/$ACTION-$CUSTOMER-${GITHUB_RUN_ID:-0}${GITHUB_RUN_ATTEMPT:-1}-$e
