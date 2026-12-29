@@ -15,22 +15,28 @@ kubectl get customers,customernamespaces,n8ninstances,postgresdatabases
               └──────resume──────┘
 ```
 
-GitHub → Actions → `customer` → Run workflow: Aktion, Kundennummer (`k100`), Dienste (`n8n`), Adresse und E-Mail (nur bei `create` und `invite`).
+GitHub → Actions → `customer` → Run workflow: Aktion, Kundennummer (`k100`), Dienste (`n8n`), Adresse (nur bei `create`) und E-Mail (bei `create`, `invite` und `remove-user`).
 
 - `create`: Bestellung, App, Login, Einladung.
+- `invite`: noch eine Person oder dieselbe Mail noch einmal, siehe [Einladung](#einladung).
+- `remove-user`: nimmt eine Person heraus, etwa bei falscher Adresse oder wenn jemand die Firma verlässt.
 - `cancel`: `spec.suspended: true` und `suspended-at` in der Bestellung. App, Routen, Client, DNS und Check verschwinden, Namespace, Datenbank, Schlüssel und Gruppe bleiben, Nutzer werden gesperrt.
 - `resume`: macht `cancel` rückgängig, Nutzer werden entsperrt, die Daten sind wieder da.
 - `delete`: wartet auf deine Freigabe (GitHub-Environment `customer-delete`, „Review deployments“ im Lauf), entfernt dann die Bestellung. Datenbank, Rolle, Schlüssel in OpenBao, Gruppe, Nutzer und DNS-Eintrag werden gelöscht.
 - `customer-purge` läuft täglich (Cron 04:30 UTC, GitHub startet ihn oft Stunden später) und löscht Kunden, die seit 30 Tagen gekündigt sind. Seine PRs mergen sich selbst, sobald die Checks durch sind.
-- Je Umgebung ein PR, geöffnet von der GitHub-App `crossplane-automatic`. staging merged sich selbst, prod von Hand. Danach die App `customers` in Argo CD syncen.
+- Je Umgebung ein PR, geöffnet von der GitHub-App `crossplane-automatic`. staging merged sich selbst, prod von Hand. Danach die App `customers` in Argo CD syncen, nach `delete` und nach `customer-purge` mit „Prune“, sonst bleiben App und Datenbank stehen.
 - Das Repo ist öffentlich. In eine Bestellung gehören nur Kundennummer, Host-Name und Dienste, keine echte E-Mail-Adresse und kein Klarname. Für echte Kunden die Bestellungen vorher in ein privates Repo legen, im öffentlichen Verlauf bleibt sonst alles sichtbar.
 
 ## Einladung
 
 Mit einer E-Mail-Adresse legt der Job `access` (läuft auf dem Runner im Cluster) im Realm `customers` die Gruppe `<kunde>` und den Nutzer an und lässt Keycloak die Mail zum Einrichten von Passwort und TOTP schicken. Der Link gilt 72 Stunden.
 
-- Der Job wartet bis zu 30 Minuten, bis `https://<adresse>-<dienst>.<domain>/healthz` antwortet. Ist prod bis dahin nicht gemergt und gesynct, den Workflow mit `invite` erneut starten. `invite` verschickt auch eine neue Mail, wenn der Link abgelaufen ist.
-- `cancel` sperrt alle Nutzer der Gruppe und meldet sie ab, `resume` entsperrt sie, `delete` löscht sie. Gehört ein Nutzer noch zu einem anderen Kunden, wird er nur aus der Gruppe genommen.
+- Der Job wartet bis zu 30 Minuten, bis `https://<adresse>-<dienst>.<domain>/healthz` antwortet. Ist prod bis dahin nicht gemergt und gesynct, den Workflow mit `invite` erneut starten. `invite` braucht nur Kundennummer und E-Mail, Adresse und Dienste liest es aus der Bestellung.
+- `invite` für jemanden, der noch nie angemeldet war: neues Konto, neue Mail, der alte Link gilt nicht mehr. Hat die Person schon ein Konto bei einem anderen Kunden, kommt nur die Gruppe dazu, ohne Mail. Ist sie schon Nutzer dieses Kunden, bekommt sie eine Mail für neues Passwort und TOTP (Handy verloren).
+- Wer nach 72 Stunden kein Passwort gesetzt hat, wird vom nächsten Lauf von `customer-purge` gelöscht. Sonst könnte der Besitzer einer falsch getippten Adresse noch später über „Passwort vergessen“ hinein.
+- `cancel` sperrt die Nutzer und meldet sie ab, `resume` entsperrt sie, `delete` und `remove-user` löschen sie. Gehört ein Nutzer noch zu einem anderen Kunden, bleibt sein Konto: `cancel` lässt ihn in Ruhe, `delete` und `remove-user` nehmen ihn nur aus der Gruppe.
+- Ein offenes Browserfenster kann bis zu 5 Minuten weiterlaufen (`accessTokenLifespan`).
+- Kommt die Mail nicht an, steht der Grund bei Resend unter „Emails“ (`bounced`, `suppressed`). Falsche Adresse: `remove-user`, dann `invite` mit der richtigen.
 - Die Adresse steht nur in der Workflow-Eingabe und in Keycloak, nicht im Repo.
 
 ```bash

@@ -4,11 +4,6 @@ on:
   schedule:
     - cron: "30 4 * * *"
   workflow_dispatch:
-    inputs:
-      days:
-        description: Delete customers cancelled at least this many days ago
-        required: false
-        default: "30"
 
 permissions:
   contents: read
@@ -16,25 +11,47 @@ permissions:
 concurrency:
   group: customer
   cancel-in-progress: false
+  queue: max
 
 jobs:
+  expire-invitations:
+    runs-on: tofu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+      - run: .github/scripts/customer-access.sh
+        env:
+          ACTION: expire
+
   due:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       customers: ${{ steps.find.outputs.customers }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: main
           persist-credentials: false
       - id: find
         env:
-          DAYS: ${{ inputs.days || '30' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          cutoff=$(date -u -d "$DAYS days ago" +%Y-%m-%d)
+          cutoff=$(date -u -d "30 days ago" +%Y-%m-%d)
+          resuming=$(gh pr list --limit 500 --json headRefName --jq '.[].headRefName | select(startswith("customer/resume-"))')
           list=$(for f in kubernetes/customers/prod/*.yaml; do
-            [ "$(basename "$f")" = kustomization.yaml ] && continue
+            c=$(basename "$f" .yaml)
+            staging=kubernetes/customers/staging/$c.yaml
+            [ "$c" != kustomization ] || continue
             at=$(yq '.metadata.annotations."customers.tim275.github.io/suspended-at" // ""' "$f")
-            [ -n "$at" ] && [ "$(yq '.spec.suspended // false' "$f")" = true ] && [ ! "$at" \> "$cutoff" ] && yq '.metadata.name' "$f"
+            [ -n "$at" ] && [ "$(yq '.spec.suspended // false' "$f")" = true ] && [ ! "$at" \> "$cutoff" ] || continue
+            [ ! -e "$staging" ] || [ "$(yq '.spec.suspended // false' "$staging")" = true ] || continue
+            ! grep -q "^customer/resume-$c-" <<< "$resuming" || continue
+            echo "$c"
           done | jq -Rsc 'split("\n") | map(select(length > 0))')
           echo "customers=$list" >> "$GITHUB_OUTPUT"
           echo "due for deletion (cancelled on or before $cutoff): $list" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -44,12 +61,14 @@ jobs:
     if: needs.due.outputs.customers != '[]'
     runs-on: tofu
     strategy:
+      fail-fast: false
       max-parallel: 1
       matrix:
         customer: ${{ fromJSON(needs.due.outputs.customers) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: main
           persist-credentials: false
       - run: .github/scripts/customer-access.sh
         env:
@@ -61,6 +80,7 @@ jobs:
     if: needs.due.outputs.customers != '[]'
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       max-parallel: 1
       matrix:
         customer: ${{ fromJSON(needs.due.outputs.customers) }}
@@ -75,6 +95,7 @@ jobs:
           permission-pull-requests: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: main
           token: ${{ steps.app.outputs.token }}
       - run: .github/scripts/customer.sh
         env:
