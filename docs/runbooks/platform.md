@@ -16,9 +16,9 @@ kubectl cnpg status postgres -n postgres
 - Datenbank nicht bereit → [CnpgPrimaryDown](data.md#cnpgprimarydown)
 - kubectl ohne OIDC: `talosctl -n 192.168.0.101 kubeconfig`
 
-## KeycloakBurnRateFast
+## Keycloak liefert 5xx
 
-Keycloak läuft, aber zu viele Anfragen enden mit 5xx. Das Fehlerbudget (99,5 % über 28 Tage) ist in rund zwei Tagen weg. Logins scheitern.
+Keycloak läuft, aber Logins scheitern. Gemeldet von EnvoyGateway5xxRateHigh.
 
 ```bash
 kubectl -n keycloak logs -l app=keycloak --tail 200 | grep -iE "error|exception" | tail -20
@@ -51,9 +51,9 @@ kubectl -n keycloak get pods -l app=keycloak
 - Der Rollout am 20.11. (drei Instanzen, Pods nacheinander neu gestartet) lief ohne 5xx am Gateway. Davor gab es zwei Ausfälle mit 503: am 15.11. (Ursache nicht belegt, keine Logs mehr) und am 19.11. beim Neustart der Pods.
 - Keycloak läuft über den PgBouncer im Transaktionsmodus. Das geht nur mit PgBouncer ab 1.21 und `max_prepared_statements` > 0 (Pooler `postgres-pooler`).
 
-## N8NBurnRateFast
+## N8NBurnRateTicket
 
-n8n.timourhomelab.org antwortet nicht mehr zuverlässig. Gemessen wird mit der Blackbox-Probe (alle 30 s), weil n8n kaum echte Anfragen hat. Gilt auch für N8NBurnRateSlow und N8NBurnRateTicket.
+n8n.timourhomelab.org antwortet nicht mehr zuverlässig. Gemessen wird mit der Blackbox-Probe (alle 30 s), weil n8n kaum echte Anfragen hat.
 
 ```bash
 kubectl -n n8n get pod
@@ -109,7 +109,7 @@ kubectl get clusterrolebindings,rolebindings -A -o wide | grep -i anonymous
 - `sourceIPs` und `requestURI` im Audit-Log zeigen, wer und was.
 - Binding auf `system:anonymous` gefunden → entfernen. Integrationstests (z. B. Rook) legen so etwas an und räumen nicht immer auf.
 
-## PrometheusPodMissing
+## Prometheus-Pod fehlt
 
 Weniger Prometheus-Pods ready als gewünscht. Mit einer Replica weniger sieht der Rest noch alles, ohne jede sind alle Alarme blind.
 
@@ -121,7 +121,7 @@ kubectl -n monitoring describe pod <pod> | tail -20
 - Pod in `Phase=Succeeded` nach einer Eviction: `kubectl -n monitoring delete pod <pod> --force`
 - Pending → Node-Pool `stateful` voll oder PVC hängt.
 
-## AlertmanagerPodMissing
+## Alertmanager-Pod fehlt
 
 Weniger Alertmanager-Pods ready als gewünscht. Ein toter Alertmanager fällt sonst nicht auf, weil die Mehrheit weiter zustellt.
 

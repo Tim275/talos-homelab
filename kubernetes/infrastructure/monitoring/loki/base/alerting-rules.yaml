@@ -151,14 +151,6 @@ data:
       - name: logs-platform
         interval: 1m
         rules:
-          - alert: LogsLeaderElectionLost
-            expr: 'sum by (namespace, pod) (count_over_time({namespace=~".+", pod!~"loki.*|tetragon.*"} |= "leader election lost" [30m])) > 5'
-            for: 15m
-            labels: {severity: warning, component: platform, source: loki}
-            annotations:
-              summary: "Leader-Election-Verluste in {{ $labels.namespace }} ({{ $value }}× in 30min)"
-              description: "client-go leaderelection, meist API-Server-Latenz. Operator crasht by-design und startet neu. Transiente Spikes <5× pro 30min sind erwartet unter etcd-Last, alarmen nur bei sustained Problemen (>5× für 15min)."
-              action: "kubectl get pods -n {{ $labels.namespace }}; kubectl describe node ctrl-0 | grep -A5 Conditions"
 
           - alert: LogsNodeOutOfMemory
             expr: 'sum by (node) (count_over_time({source="talos", talos_service=~"kernel|controller-runtime"} |~ "Out of memory: Killed process|OOM controller triggered" [10h])) > 0'
@@ -176,23 +168,6 @@ data:
               summary: "Panics/Fatals in {{ $labels.namespace }} ({{ $value }} in 30min)"
               description: "Wiederholte Abstuerze auf Code-Ebene, auch wenn der Pod danach laeuft."
               action: "stern -n {{ $labels.namespace }} . -i 'panic|fatal' --since 30m"
-
-          - alert: LogsCertificateIssuanceFailure
-            expr: 'sum by (pod) (count_over_time({namespace="cert-manager"} |~ "(?i)(failed to finalize order|error issuing certificate|acme: error)" [1h])) > 0'
-            for: 10m
-            labels: {severity: warning, component: platform, source: loki}
-            annotations:
-              summary: "cert-manager kann nicht ausstellen ({{ $value }} in 1h)"
-              description: "ACME schlaegt fehl. Wird erst in Wochen zum Ausfall — deshalb frueh melden."
-              action: "kubectl get certificate,certificaterequest,order -A | grep -v True"
-
-          - alert: LogsGrafanaPluginMissing
-            expr: 'sum by (pod) (count_over_time({namespace="grafana", container="grafana"} |~ "Failed to install plugin|Could not find plugin definition" [10m])) > 0'
-            labels: {severity: warning, component: observability, source: loki}
-            annotations:
-              summary: "Grafana: Datenquellen-Plugin fehlt ({{ $labels.pod }})"
-              description: "Grafana hat ein Plugin abgemeldet oder nicht geladen, Dashboards zeigen 'datasource not found'. grafana_plugin_build_info bleibt dabei gruen, nur das Log zeigt es."
-              action: "kubectl -n grafana logs deploy/grafana-deployment -c grafana | grep -E 'Failed to install plugin|plugin definition'; [plugins] preinstall_auto_update muss false sein."
 
           - alert: LogsArgoCDSyncFailure
             expr: 'sum by (pod) (count_over_time({namespace="argocd"} |~ "(?i)(ComparisonError|failed to sync|rpc error.*repo)" [15m])) > 3'
@@ -240,15 +215,6 @@ data:
               description: "Pooler oder App kann sich nicht an Postgres anmelden. Kurz bei Failover normal, dauerhaft trifft es Requests."
               action: "kubectl get cluster,pooler -n {{ $labels.namespace }}; kubectl logs -n {{ $labels.namespace }} -l cnpg.io/poolerName --since=15m"
 
-          - alert: LogsVeleroBackupError
-            expr: 'sum by (pod) (count_over_time({namespace="velero"} |~ "(?i)(backup failed|error backing up|failed to upload)" [1h])) > 2'
-            for: 10m
-            labels: {severity: warning, component: data, source: loki}
-            annotations:
-              summary: "Velero meldet Backup-Fehler ({{ $value }} in 1h)"
-              description: "Ein 'completed' Backup kann trotzdem unvollstaendig sein — die Metrik zeigt nur, wann zuletzt gelaufen wurde."
-              action: "velero backup get; velero backup logs $(velero backup get -o name | tail -1 | cut -d/ -f2)"
-
           - alert: LogsDiskIOError
             expr: 'sum by (pod) (count_over_time({namespace="rook-ceph"} |~ "I/O error|EXT4-fs error|Buffer I/O error|blk_update_request" [1h])) > 0'
             for: 5m
@@ -258,42 +224,6 @@ data:
               summary: "Disk-I/O-Fehler in rook-ceph ({{ $value }} in 1h)"
               description: "Die OSD meldet Lese-/Schreibfehler von der Platte. Ceph-Health kann noch OK sein, waehrend die SSD schon stirbt."
               action: "stern -n rook-ceph . --since 15m -i 'i/o error'; smartctl-Dashboard fuer den Host pruefen."
-
-          - alert: LogsCSIMountFailure
-            expr: 'sum by (pod) (count_over_time({namespace="rook-ceph"} |~ "(?i)(failed to mount|rbd image.*still being used|MountVolume.*failed)" [15m])) > 3'
-            for: 10m
-            labels: {severity: warning, component: storage, source: loki}
-            annotations:
-              summary: "CSI kann Volumes nicht mounten ({{ $value }} in 15min)"
-              description: "Stuck RBD-Lock oder haengender Mount — Pods bleiben Pending, ohne dass ein PVC-Alert greift."
-              action: "kubectl get pods -A --field-selector status.phase=Pending; kubectl get volumeattachments | grep false"
-
-          - alert: LogsVeleroRestoreFailure
-            expr: 'sum by (pod) (count_over_time({namespace="velero"} |~ "(?i)(restore failed|error restoring|restore.*PartiallyFailed)" [1h])) > 0'
-            for: 10m
-            labels: {severity: warning, component: data, source: loki}
-            annotations:
-              summary: "Velero-Restore fehlgeschlagen ({{ $value }} in 1h)"
-              description: "Betrifft auch die restore-verify-CronJobs — ein Backup ist erst dann eins, wenn der Restore laeuft."
-              action: "velero restore get; velero restore logs $(velero restore get -o name | tail -1 | cut -d/ -f2)"
-
-          - alert: LogsDatabaseFailover
-            expr: 'sum by (namespace, pod) (count_over_time({namespace=~"cnpg-system|drova|n8n|keycloak"} |~ "(?i)(promoted to primary|switchover|new primary)" !~ "without (triggering )?a switchover" [1h])) > 0'
-            for: 0m
-            labels: {severity: warning, component: data, source: loki}
-            annotations:
-              summary: "Postgres-Failover in {{ $labels.namespace }}"
-              description: "Ein Replica wurde zum Primary befoerdert. Geplant beim Update, ungeplant heisst: der alte Primary ist gestorben."
-              action: "kubectl get cluster -n {{ $labels.namespace }}; kubectl cnpg status <cluster> -n {{ $labels.namespace }}"
-
-          - alert: LogsElasticsearchClusterBlock
-            expr: 'sum by (namespace, pod) (count_over_time({namespace="elastic-system", pod=~"production-cluster.*"} |~ "(?i)(cluster_block_exception|circuit_breaking_exception|index_not_found)" [1h])) > 0'
-            for: 5m
-            labels: {severity: warning, component: data, source: loki}
-            annotations:
-              summary: "Elasticsearch blockt Schreibzugriffe ({{ $value }} in 1h)"
-              description: "Read-only-Block oder Circuit-Breaker — Log- und Trace-Ingest laeuft ins Leere."
-              action: "kubectl exec -n elastic-system production-cluster-es-master-data-0 -- curl -s localhost:9200/_cluster/allocation/explain"
 
       - name: logs-network
         interval: 1m
@@ -306,15 +236,6 @@ data:
               summary: "Envoy findet keinen gesunden Upstream ({{ $value }} in 10min)"
               description: "Backend-Pods weg oder nicht ready — Nutzer sehen 503, bevor eine App-Metrik das zeigt."
               action: "kubectl get httproute -A; kubectl get endpointslices -A | grep -v ' 1 '"
-
-          - alert: LogsCloudflaredTunnelFailure
-            expr: 'sum by (pod) (count_over_time({namespace="cloudflared"} |~ "(?i)(failed to connect|unregistered tunnel|connection terminated)" [15m])) > 5'
-            for: 10m
-            labels: {severity: warning, component: network, source: loki}
-            annotations:
-              summary: "cloudflared verliert Tunnel-Verbindungen ({{ $value }} in 15min)"
-              description: "Betrifft die oeffentlich exponierten Dienste (drova, n8n) — VPN-only-Dienste bleiben erreichbar."
-              action: "kubectl logs -n cloudflared -l app=cloudflared --since=15m | grep -i 'connect'"
 
           - alert: LogsMeshRedirectionLost
             expr: 'sum by (pod) (count_over_time({namespace="istio-system", pod=~"ztunnel.*"} |= "Connection refused" |= "dst.workload=" [10m])) > 20'

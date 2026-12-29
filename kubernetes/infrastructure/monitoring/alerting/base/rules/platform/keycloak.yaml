@@ -9,20 +9,6 @@ spec:
     - name: keycloak-slo-recording
       interval: 60s
       rules:
-        - record: slo:keycloak_availability:ratio_rate5m
-          expr: |
-            (
-              sum(rate(http_server_requests_seconds_count{namespace="keycloak",uri=~"/realms/.*",outcome!="SERVER_ERROR"}[5m]))
-              /
-              sum(rate(http_server_requests_seconds_count{namespace="keycloak",uri=~"/realms/.*"}[5m]))
-            ) or vector(1)
-        - record: slo:keycloak_availability:ratio_rate30m
-          expr: |
-            (
-              sum(rate(http_server_requests_seconds_count{namespace="keycloak",uri=~"/realms/.*",outcome!="SERVER_ERROR"}[30m]))
-              /
-              sum(rate(http_server_requests_seconds_count{namespace="keycloak",uri=~"/realms/.*"}[30m]))
-            ) or vector(1)
         - record: slo:keycloak_availability:ratio_rate1h
           expr: |
             (
@@ -37,8 +23,6 @@ spec:
               /
               sum(rate(http_server_requests_seconds_count{namespace="keycloak",uri=~"/realms/.*"}[6h]))
             ) or vector(1)
-        - record: slo:keycloak:request_rate5m
-          expr: sum(rate(http_server_requests_seconds_count{namespace="keycloak",uri=~"/realms/.*"}[5m]))
 
     - name: keycloak-page
       interval: 60s
@@ -58,42 +42,4 @@ spec:
             description: "All Keycloak replicas not ready — OIDC login broken cluster-wide (ArgoCD, Grafana, n8n, etc.)."
             action: "kubectl -n keycloak get pod -l app=keycloak + logs (watch OOMKill — 23x crashloop 2026-05-24); check database keycloak on the CNPG cluster postgres."
 
-        - alert: KeycloakBurnRateFast
-          expr: |
-            (1 - slo:keycloak_availability:ratio_rate5m) > (14.4 * (1 - 0.995))
-            and
-            (1 - slo:keycloak_availability:ratio_rate1h) > (14.4 * (1 - 0.995))
-            and
-            slo:keycloak:request_rate5m > 0.01
-          for: 2m
-          labels:
-            severity: critical
-            component: identity
-            slo: keycloak-availability
-          annotations:
-            runbook_url: "https://github.com/Tim275/talos-homelab/blob/main/docs/runbooks/platform.md#keycloakburnratefast"
-            dashboard_url: "/d/slo-budget"
-            summary: "Keycloak: SLO fast burn {{ $value | humanizePercentage }} Serverfehler"
-            description: "Logins scheitern, obwohl Keycloak laeuft (DB, Cache, Upstream). Ziel 99,5 % ueber 28 Tage."
-
-    - name: keycloak-ticket
-      interval: 60s
-      rules:
-        - alert: KeycloakBurnRateSlow
-          expr: |
-            (1 - slo:keycloak_availability:ratio_rate30m) > (6 * (1 - 0.995))
-            and
-            (1 - slo:keycloak_availability:ratio_rate6h) > (6 * (1 - 0.995))
-            and
-            slo:keycloak:request_rate5m > 0.01
-          for: 15m
-          labels:
-            severity: critical
-            component: identity
-            slo: keycloak-availability
-          annotations:
-            runbook_url: "https://github.com/Tim275/talos-homelab/blob/main/docs/runbooks/platform.md#keycloakburnratefast"
-            dashboard_url: "/d/slo-budget"
-            summary: "Keycloak: SLO slow burn {{ $value | humanizePercentage }} Serverfehler"
-            description: "Logins scheitern, obwohl Keycloak laeuft (DB, Cache, Upstream). Ziel 99,5 % ueber 28 Tage."
 #
