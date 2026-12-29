@@ -9,41 +9,6 @@ spec:
     - name: argocd-ticket
       interval: 60s
       rules:
-        - alert: ArgoCDRepoServerRestartsHigh
-          expr: increase(kube_pod_container_status_restarts_total{namespace="argocd", pod=~"argocd-repo-server-.*"}[15m]) > 2
-          for: 5m
-          labels:
-            severity: warning
-            component: platform
-          annotations:
-            dashboard_url: "/d/k8s-pod-overview?var-namespace={{ $labels.namespace }}&var-pod={{ $labels.pod }}"
-            summary: "argocd-repo-server restartet ungewöhnlich oft ({{ $labels.pod }}, {{ $value }} in 15min)"
-            description: "Der lokale git-Cache liegt auf emptyDir — ein Restart mitten im Schreiben kann ihn korrumpieren ('index file smaller than expected') und ArgoCD für alle Apps blind für Drift machen, ohne dass es sonst auffällt."
-            action: "kubectl get apps -n argocd -o json | jq -r '.items[] | select(.status.conditions[]?.type==\"ComparisonError\") | .metadata.name'; bei Treffern: kubectl rollout restart deployment/argocd-repo-server -n argocd (emptyDir-Cache wird dabei frisch geklont)."
-
-        - alert: ArgoCDControllerDown
-          expr: absent(up{job="argocd-application-controller-metrics"}) or up{job="argocd-application-controller-metrics"} == 0
-          for: 5m
-          labels:
-            severity: warning
-            component: platform
-          annotations:
-            dashboard_url: "/d/argocd-overview"
-            summary: "ArgoCD application-controller down"
-            description: "GitOps reconciliation halted >5min — no auto-deploy/self-heal until restored."
-            action: "kubectl -n argocd rollout restart statefulset/argocd-application-controller; check its logs + resource limits."
-
-        - alert: ArgoCDApplicationSetControllerDown
-          expr: sum(up{job="argocd-applicationset-controller-metrics"}) == 0
-          for: 5m
-          labels:
-            severity: warning
-            component: platform
-          annotations:
-            dashboard_url: "/d/argocd-overview"
-            summary: "ArgoCD applicationset-controller down (beide Replicas)"
-            description: "AppSet-Generierung steht >5min — neue/geänderte List-Einträge erzeugen keine Applications, Fehler nur im Controller-Log sichtbar."
-            action: "kubectl -n argocd rollout restart deployment/argocd-applicationset-controller; kubectl -n argocd logs deploy/argocd-applicationset-controller | tail."
 
         - alert: ArgoCDAppsMassDeletion
           expr: |
@@ -87,18 +52,6 @@ spec:
             summary: "LLDAP bootstrap CronJob hasn't succeeded in 3h{{ if gt $value 60.0 }} ({{ $value | humanizeDuration }} since last success){{ else }} (kein Erfolgs-Zeitstempel vorhanden){{ end }}"
             description: "User reconciliation broken — Keycloak login may fail."
             action: "kubectl get cronjob -n lldap; kubectl logs -n lldap -l cronjob=lldap-bootstrap"
-
-        - alert: LLDAPDown
-          expr: kube_deployment_status_replicas_available{namespace="lldap",deployment="lldap"} == 0
-          for: 5m
-          labels:
-            severity: warning
-            component: identity
-          annotations:
-            dashboard_url: "/d/k8s-pod-overview?var-namespace=lldap"
-            summary: "LLDAP directory down — Keycloak LDAP federation will fail"
-            description: "lldap Deployment has 0 available replicas >5min → LDAP-backed Keycloak logins start failing (SSO impact)."
-            action: "kubectl -n lldap get pod,deploy; kubectl -n lldap logs deploy/lldap; kubectl cnpg status postgres -n postgres"
 
         - alert: ArgoCDSyncStuck
           expr: argocd_app_info{operation="sync"} == 1

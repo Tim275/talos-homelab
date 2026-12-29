@@ -21,21 +21,8 @@ talosctl -n 192.168.0.101 logs -k kube-system/kube-apiserver-ctrl-0:kube-apiserv
 
 - etcd steht → erst [EtcdQuorumLoss](#etcdquorumloss)
 - VM aus → [ProxmoxHostDown](hosts.md#proxmoxhostdown)
+- VM läuft, Talos antwortet: `talosctl -n 192.168.0.101 reboot`. Nicht `qm reset` als Erstes.
 - Nach einer Änderung an der Machine-Config startet der apiserver neu, rund eine Minute Ausfall ist normal
-
-## ControlPlaneNodeDown
-
-ctrl-0 ist NotReady. Keine Planung, kein Reconcile, kein kubectl.
-
-```bash
-kubectl get node ctrl-0 -o wide
-talosctl -n 192.168.0.101 service kubelet
-talosctl -n 192.168.0.101 dmesg | tail -40
-ssh root@<host> 'qm list; qm status <vmid>'
-```
-
-- VM läuft, Talos antwortet: `talosctl -n 192.168.0.101 reboot`
-- Nicht `qm reset` als Erstes. Erst prüfen, ob Talos noch antwortet, dann graceful rebooten.
 
 ## EtcdQuorumLoss
 
@@ -47,16 +34,16 @@ talosctl -n 192.168.0.101 etcd status
 talosctl -n 192.168.0.101 logs etcd --tail 100
 ```
 
-- Platte voll oder langsam → [etcdDatabaseQuotaLowSpace](#etcddatabasequotalowspace), [etcdHighFsyncDurations](#etcdhighfsyncdurations)
+- Platte voll oder langsam → [etcdDatabaseQuotaLowSpace](#etcddatabasequotalowspace), [EtcdDiskLatencyHigh](#etcddisklatencyhigh)
 - Solange etcd noch liest, zuerst einen Snapshot ziehen:
   ```bash
   talosctl -n 192.168.0.101 etcd snapshot ./etcd-$(date +%F).snapshot
   ```
 - Restore (`talosctl bootstrap --recover-from=<snapshot>`) nur bei nachgewiesener Korruption, nicht weil etcd gerade neu startet.
 
-## etcdHighFsyncDurations
+## EtcdDiskLatencyHigh
 
-WAL-fsync p99 über 0,5 s für 10 min (warning, Ticket); `EtcdDiskLatencyHigh` warnt schon ab 10 ms. etcd wartet auf die Platte, der apiserver wird langsam, Webhooks und Leader-Elections laufen in Timeouts.
+WAL-fsync p99 über 10 ms für 15 min. etcd wartet auf die Platte, der apiserver wird langsam, Webhooks und Leader-Elections laufen in Timeouts.
 
 ```bash
 talosctl -n 192.168.0.101 read /proc/pressure/io
@@ -72,18 +59,6 @@ histogram_quantile(0.99, rate(etcd_disk_wal_fsync_duration_seconds_bucket[5m]))
   ssh root@<host> 'qm list; zpool iostat -v 5 3'
   ```
 - Nicht die Timeouts hochdrehen. Nicht defragmentieren, das erzeugt zusätzliche Schreiblast.
-
-## etcdHighNumberOfFailedGRPCRequests
-
-etcd liefert Fehler an seine Clients, fast immer der apiserver.
-
-```bash
-talosctl -n 192.168.0.101 etcd status
-talosctl -n 192.168.0.101 logs etcd --tail 200 | grep -iE "error|warn|slow"
-```
-
-- `DeadlineExceeded`/`Unavailable` → langsame Platte, siehe [etcdHighFsyncDurations](#etcdhighfsyncdurations)
-- `ResourceExhausted` → Quota, siehe [etcdDatabaseQuotaLowSpace](#etcddatabasequotalowspace)
 
 ## etcdDatabaseQuotaLowSpace
 
@@ -132,7 +107,7 @@ talosctl -n 192.168.0.101 containers -k | grep kube-scheduler
 talosctl -n 192.168.0.101 logs -k kube-system/kube-scheduler-ctrl-0:kube-scheduler:<id> --tail 50
 ```
 
-- Viele `leader election lost` im Log → apiserver/etcd zu langsam, siehe [etcdHighFsyncDurations](#etcdhighfsyncdurations)
+- Viele `leader election lost` im Log → apiserver/etcd zu langsam, siehe [EtcdDiskLatencyHigh](#etcddisklatencyhigh)
 
 ## KubeControllerManagerDown
 
@@ -148,7 +123,7 @@ talosctl -n 192.168.0.101 containers -k | grep kube-controller-manager
 talosctl -n 192.168.0.101 logs -k kube-system/kube-controller-manager-ctrl-0:kube-controller-manager:<id> --tail 50
 ```
 
-- Leader-Election-Verluste → siehe [etcdHighFsyncDurations](#etcdhighfsyncdurations)
+- Leader-Election-Verluste → siehe [EtcdDiskLatencyHigh](#etcddisklatencyhigh)
 
 ## CoreDNSDown
 
@@ -189,5 +164,5 @@ kubectl describe node <node> | grep -A8 Conditions
 ```
 
 - Alle betroffenen Nodes liegen auf einem Proxmox-Host → [ProxmoxHostDown](hosts.md#proxmoxhostdown)
-- Verteilt über Hosts → Netz oder Control Plane: [ControlPlaneNodeDown](#controlplanenodedown)
+- Verteilt über Hosts → Netz oder Control Plane: [ClusterAPIServerDown](#clusterapiserverdown)
 <!-- # -->

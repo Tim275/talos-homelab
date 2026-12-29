@@ -8,9 +8,9 @@ Deployt wird aus `Tim275/drova-gitops` (`overlays/production`) über die ArgoCD-
 
 ## Fehler-Burn
 
-`DrovaApiGatewayBurnRateFast`, `DrovaUserServiceBurnRateFast`, `DrovaTripServiceBurnRateFast`, `DrovaDriverServiceBurnRateFast`, `DrovaChatServiceBurnRateFast`
+`DrovaProbeBurnRateFast`, `DrovaProbeBurnRateSlow`, `DrovaProbeBurnRateTicket`
 
-Mehr als 7,2 % der Anfragen eines Dienstes schlagen fehl (HTTP 5xx bzw. gRPC nicht OK).
+Die Messung von außen schlägt zu oft fehl (Fast: mehr als 7,2 %). Welcher Dienst es ist, zeigt das Dashboard.
 
 ```bash
 kubectl -n drova get pods -o wide | grep -v Running
@@ -20,14 +20,14 @@ kubectl -n argocd get app drova-prod
 ```
 
 - Kurz nach einem Deploy → in `drova-gitops` zurückrollen (Revert), dann `drova-prod` manuell syncen.
-- Fehler kommen von weiter hinten → [DrovaRpcHopFailing](#drovarpchopfailing), [CnpgPrimaryDown](data.md#cnpgprimarydown), [KafkaOfflinePartitions](data.md#kafkaofflinepartitions)
-- drova läuft im Istio-Ambient-Mesh. Nach einem Node-Reboot fehlt Pods oft die Umleitung → [ZtunnelNodeDown](network.md#ztunnelnodedown)
+- Fehler kommen von weiter hinten → [CnpgPrimaryDown](data.md#cnpgprimarydown), [KafkaOfflinePartitions](data.md#kafkaofflinepartitions)
+- `UNAVAILABLE` im Log → Ziel hat keine Endpoints, oder die Egress-Regel verwirft den Verkehr: `kubectl get endpointslices -n drova`
+- `DEADLINE_EXCEEDED` → Ziel zu langsam, siehe [Langsame Antworten](#langsame-antworten)
+- drova läuft im Istio-Ambient-Mesh. Nach einem Node-Reboot fehlt Pods oft die Umleitung → [ztunnel fehlt](network.md#ztunnel-fehlt)
 
-## Latenz-Burn
+## Langsame Antworten
 
-`DrovaApiGatewayLatencyBurnRateFast`, `DrovaUserServiceLatencyBurnRateFast`, `DrovaTripServiceLatencyBurnRateFast`, `DrovaDriverServiceLatencyBurnRateFast`, `DrovaChatServiceLatencyBurnRateFast`
-
-Mehr als 14,4 % der Anfragen brauchen länger als 500 ms. Antworten kommen, aber zu spät.
+Kein Alarm, nur im Dashboard.
 
 ```promql
 histogram_quantile(0.99, sum by (le, http_route) (rate(http_server_request_duration_seconds_bucket{service_name="api-gateway"}[5m])))
@@ -39,19 +39,6 @@ kubectl cnpg status postgres -n postgres
 
 - Im Dashboard auf den Ausschlag klicken, das Exemplar führt in den Trace. Jaegers Critical Path zeigt den langsamen Hop.
 - Alle Dienste gleichzeitig langsam → gemeinsame Abhängigkeit: Postgres, Kafka, Ceph ([CephHealthError](storage.md#cephhealtherror)).
-
-## DrovaRpcHopFailing
-
-Harte gRPC-Fehler (`UNAVAILABLE`, `DEADLINE_EXCEEDED`, `RESOURCE_EXHAUSTED`) auf einer Strecke zwischen zwei Diensten, ununterbrochen über 10 min. Grundlast ist null.
-
-```bash
-kubectl get endpointslices -n drova | grep <ziel>
-kubectl -n drova logs deploy/<ziel> --tail 50
-kubectl -n kube-system exec <cilium-pod> -c cilium-agent -- hubble observe --verdict DROPPED --from-namespace drova --since 10m
-```
-
-- `UNAVAILABLE` → Ziel hat keine Endpoints, oder Traffic wird verworfen (drova hat Default-Deny für Egress).
-- `DEADLINE_EXCEEDED` → Ziel zu langsam, siehe [Latenz-Burn](#latenz-burn).
 
 ## PodCrashLooping
 

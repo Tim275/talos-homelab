@@ -64,7 +64,7 @@ curl -s -o /dev/null -w "%{http_code}\n" https://<adresse>-n8n.timourhomelab.org
 ```
 
 - Pod nicht bereit → Logs und Datenbank wie unter „Customer bleibt nicht Ready“.
-- Pod bereit, Check rot → Route nicht `Accepted` oder Gateway-Problem, [HomelabEdgeDown](network.md#homelabedgedown).
+- Pod bereit, Check rot → Route nicht `Accepted` oder Gateway-Problem, [HomelabPublicServiceDown](network.md#homelabpublicservicedown).
 - Intern grün, Kunde meldet Ausfall → Tunnel oder Cloudflare, [CloudflaredNoEdgeConnections](network.md#cloudflarednoedgeconnections).
 
 ## Kunde kommt nicht an seine App

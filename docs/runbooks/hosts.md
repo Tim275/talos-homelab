@@ -24,6 +24,7 @@ kubectl get nodes -o wide
   ```bash
   ssh root@<ip> 'ethtool <nic> | grep -E "Speed|Link detected"'
   ```
+- Bridge weg: `ssh root@<ip> 'ip -br link; bridge link'`, neu laden mit `ifreload -a`, Konfig in `/etc/network/interfaces`
 - msa2 hängt nach Stromausfall im GRUB: Strom komplett trennen, CMOS-Batterie kurz raus. Kein Plattentausch.
 - Proxmox-Cluster ohne Quorum (VMs starten nicht, `pvecm status` zeigt `Quorate: No`), wenn nur ein Host läuft:
   ```bash
@@ -95,18 +96,6 @@ node_hwmon_temp_celsius{job="proxmox-host-node"} * on (instance, chip) group_lef
 - Die Regel prüft Tctl (AMD) bzw. `Package id 0` (Intel) über 100 °C, das ist Tjmax des 9955HX in msa2. Darüber hält die Drosselung nicht mehr; normal sind bis etwa 97 °C.
 - Physisch: Staub, Lüfter, Luftstrom. Bis dahin Last runternehmen.
 
-## HostBridgeDown
-
-Eine `vmbr`-Bridge ist down. Aller VM- und Host-Traffic darüber ist weg, auch Ceph.
-
-```bash
-ssh root@<ip> 'ip -br link; bridge link'
-ssh root@<ip> 'ethtool <nic> | grep -E "Speed|Link detected"'
-ssh root@<ip> 'ifreload -a'
-```
-
-- Kein Link auf der physischen NIC → Kabel/Switchport. Konfig in `/etc/network/interfaces`.
-
 ## SSDSmartHealthFailed
 
 SMART-Selbsttest einer Platte sagt FAILED. Ausfall absehbar.
@@ -120,16 +109,6 @@ kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph osd tree
 - Alle OSDs laufen auf aoostar: osd.0–2 auf der NVMe, osd.3–5 auf der HDD (`sda`) mit DB auf der NVMe. Fällt die NVMe aus, sind alle sechs weg.
 - Vor Wartung: `ceph osd set noout`, danach `ceph osd unset noout`.
 - Nicht OSDs auf mehreren Nodes gleichzeitig rausnehmen.
-
-## SSDCriticalWarning
-
-NVMe-Critical-Warning-Bits gesetzt (Spare, Zuverlässigkeit, read-only). Temperatur ist ausgenommen.
-
-```bash
-ssh root@<ip> 'smartctl -a /dev/<device> | grep -iA8 "critical warning"'
-```
-
-Weiter wie bei [SSDSmartHealthFailed](#ssdsmarthealthfailed).
 
 ## SSDMediaErrors
 

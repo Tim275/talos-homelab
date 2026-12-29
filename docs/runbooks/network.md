@@ -3,19 +3,6 @@
 Öffentlich: Cloudflare → cloudflared (ns `cloudflared`) → Envoy Gateway (ns `gateway`) → App. Feste Hosts stehen in `cloudflared/overlays/prod/config.yaml`, alles andere mit öffentlichem CNAME auf den Tunnel (Kunden-Apps über `DNSEndpoint`, `login.`) läuft über die letzte Regel zum Gateway. Interne Hosts zeigen öffentlich auf die LAN-IP und erreichen den Tunnel nie.
 Intern: Cilium, Istio Ambient (ns `istio-system`), NetBird für den VPN-Zugang.
 
-## HomelabEdgeDown
-
-Mehr als die Hälfte der öffentlichen Dienste gleichzeitig weg. Unabhängige Apps fallen nicht zusammen aus, der gemeinsame Weg ist kaputt: Envoy Gateway, cloudflared oder DNS.
-
-```bash
-kubectl -n gateway logs -l control-plane=envoy-gateway --tail 200 | grep 'direct response'
-kubectl -n gateway get pods
-kubectl -n cloudflared get pods
-```
-
-- `direct response` im Log → [LogsGatewayRoutesDisabled](#logsgatewayroutesdisabled)
-- cloudflared ohne Edge-Verbindung → [CloudflaredNoEdgeConnections](#cloudflarednoedgeconnections)
-
 ## LogsGatewayRoutesDisabled
 
 Envoy Gateway konnte eine Extension- oder SecurityPolicy nicht auflösen und beantwortet betroffene Routen mit 500. Bei der WAF reicht ein einmal fehlgeschlagener WASM-Download, der Controller versucht es nicht erneut (envoyproxy/gateway#5619).
@@ -91,7 +78,7 @@ kubectl -n kube-system exec <cilium-pod> -c cilium-agent -- cilium-dbg status --
 - Häufigste Ursache: kaputter Config-Rollout. `kubectl -n kube-system get cm cilium-config -o yaml` gegen Git vergleichen.
 - Nicht zur Behebung eines Problems in einem einzelnen Namespace CNI-Einstellungen ändern (z. B. `bpf.masquerade`). Das trifft den ganzen Cluster.
 
-## IstiodDown
+## istiod fehlt
 
 istiod weg. Laufender Ambient-Traffic läuft weiter, neue Pods und Zertifikatsrotation hängen.
 
@@ -101,7 +88,7 @@ kubectl get istio,ztunnel,istiocni -A
 kubectl -n istio-system rollout restart deploy istiod
 ```
 
-## ZtunnelNodeDown
+## ztunnel fehlt
 
 Auf mindestens einem Node fehlt ein bereiter ztunnel. Pods im Mesh auf diesem Node verlieren ihren Traffic.
 
@@ -158,9 +145,9 @@ In Loki: `{namespace="gateway", container="envoy"} | json | response_code="403" 
 
 - Echte Anfrage blockiert → Ausnahme je Host in `kubernetes/infrastructure/network/gateway/overlays/prod/coraza-waf.yaml`: `setvar:tx.allowed_methods=…`, nächste freie Regel-ID nehmen. Vorhanden für `harbor` (1100020) und `openbao` (1100025).
 - Pfade wie `/.env`, `/.kube/config` oder `/phpinfo.php` → Scanner, die WAF arbeitet richtig.
-- Alarme: CorazaWAFDetectionSpike und CorazaWAFBlockingSpike.
+- Alarm: CorazaWAFDetectionSpike.
 
-## RateLimitServiceDown
+## Rate-Limit-Dienst fehlt
 
 envoy-ratelimit (ns `gateway`) ist weg. Der Filter fällt offen aus, es greift kein Limit mehr, auch nicht auf den öffentlichen Routen.
 
@@ -182,6 +169,7 @@ kubectl -n cloudflared get pods
 ```
 
 - Öffentlich 530, über `--resolve` 200 → Tunnel: [CloudflaredAllDown](#cloudflaredalldown)
-- Beides scheitert → Gateway oder App: [HomelabEdgeDown](#homelabedgedown)
+- Beides scheitert → Gateway oder App: `kubectl -n gateway get pods`
+- Viele Dienste zugleich → der gemeinsame Weg, [LogsGatewayRoutesDisabled](#logsgatewayroutesdisabled) oder [CloudflaredNoEdgeConnections](#cloudflarednoedgeconnections)
 - Nur drova betroffen → [Fehler-Burn](drova.md#fehler-burn)
 <!-- # -->

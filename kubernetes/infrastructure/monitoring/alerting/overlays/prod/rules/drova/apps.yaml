@@ -23,16 +23,17 @@ spec:
             dashboard_url: "/d/drova-service-detail?var-service={{ $labels.deployment }}"
             action: "kubectl -n drova get pod -l app={{ $labels.deployment }} + logs; check deps (Kafka/CNPG/gRPC upstream)."
 
-        - alert: DrovaPodCrashLooping
-          expr: rate(kube_pod_container_status_restarts_total{namespace="drova",container=~"api-gateway|user-service|trip-service|driver-service|chat-service|payment-service"}[5m]) * 60 > 0.5
-          for: 5m
-          labels:
-            severity: warning
-            component: drova
-            tenant: drova
-          annotations:
-            summary: "Drova {{ $labels.container }} crash-looping ({{ $value | humanize }} restarts/min)"
-            description: "Container {{ $labels.container }} in {{ $labels.pod }} restarting >0.5/min"
-            dashboard_url: "/d/drova-service-detail?var-service={{ $labels.container }}"
-            action: "kubectl logs -n drova -l app={{ $labels.container }} --previous; check config/deps; recent canary deploy?"
+        # DORMANT: circuitbreaker_state exportiert kein Dienst, drova liefert nur grpc_*
+        # - alert: DrovaCircuitBreakerOpen
+        #   expr: circuitbreaker_state == 2
+        #   for: 5m
+        #   labels:
+        #     severity: critical
+        #     tenant: drova
+        #     component: api-gateway
+        #   annotations:
+        #     dashboard_url: "/d/drova-service-detail"
+        #     summary: "Circuit Breaker zu {{ $labels.target }} ist offen"
+        #     description: "Das api-gateway hat die Verbindung zu {{ $labels.target }} abgeschaltet — 10 aufeinanderfolgende Infrastrukturfehler. Aufrufe schlagen sofort fehl, ohne es zu versuchen. Der Breaker probiert alle 5s erneut; bleibt er 5 Minuten offen, ist der Zieldienst wirklich weg."
+        #     action: "kubectl get pods -n drova -l app={{ $labels.target }}; kubectl get endpointslices -n drova | grep {{ $labels.target }}"
 #

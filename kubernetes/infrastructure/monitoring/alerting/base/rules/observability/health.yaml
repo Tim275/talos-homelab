@@ -9,35 +9,6 @@ spec:
     - name: observability-page
       interval: 30s
       rules:
-        - alert: PrometheusPodMissing
-          expr: |
-            kube_statefulset_status_replicas_ready{namespace="monitoring",statefulset="prometheus-kube-prometheus-stack-prometheus"}
-            < kube_statefulset_replicas{namespace="monitoring",statefulset="prometheus-kube-prometheus-stack-prometheus"}
-          for: 5m
-          labels:
-            severity: critical
-            component: monitoring
-          annotations:
-            runbook_url: "https://github.com/Tim275/talos-homelab/blob/main/docs/runbooks/platform.md#prometheuspodmissing"
-            dashboard_url: "/d/prometheus-stats"
-            summary: "Prometheus replica missing — metrics stopped ({{ $value }} ready)"
-            description: "Fewer ready Prometheus pods than desired >5min (often Phase=Succeeded after upgrade-eviction). All SLO/Rollout alerts blind until restarted."
-            action: "kubectl get pod -n monitoring -l app.kubernetes.io/name=prometheus; if Phase=Succeeded after eviction: 'kubectl delete pod ... --force'."
-
-        - alert: AlertmanagerPodMissing
-          expr: |
-            kube_statefulset_status_replicas_ready{namespace="monitoring",statefulset="alertmanager-kube-prometheus-stack-alertmanager"}
-            < kube_statefulset_replicas{namespace="monitoring",statefulset="alertmanager-kube-prometheus-stack-alertmanager"}
-          for: 10m
-          labels:
-            severity: critical
-            component: monitoring
-          annotations:
-            runbook_url: "https://github.com/Tim275/talos-homelab/blob/main/docs/runbooks/platform.md#alertmanagerpodmissing"
-            dashboard_url: "/d/alertmanager-state"
-            summary: "Alertmanager replica missing — gossip mesh degraded ({{ $value }} ready)"
-            description: "Fewer ready AM pods than desired >10min. A single dead AM can stay invisible (HA majority). Fix: kubectl delete pod -n monitoring <name> --force."
-            action: "kubectl delete pod -n monitoring -l app.kubernetes.io/name=alertmanager --force (a single dead AM hides behind HA majority)."
 
         - alert: LokiIngestionOverloadDropping
           expr: |
@@ -91,42 +62,6 @@ spec:
             description: "Samples are retried or dropped, the target gets no data. A target that no longer exists (scaled-down replica) retries forever."
             action: "kubectl -n monitoring logs -l app.kubernetes.io/component=metrics-generator | grep 'Failed to send'; check that {{ $labels.url }} resolves and accepts writes."
 
-        - alert: GrafanaDown
-          expr: absent(up{job="grafana-service"}) or up{job="grafana-service"} == 0
-          for: 5m
-          labels:
-            severity: warning
-            component: observability
-          annotations:
-            dashboard_url: "/d/prometheus-stats"
-            summary: "Grafana is down"
-            description: "Grafana unreachable >5min — dashboards unavailable (alerting unaffected)."
-            action: "kubectl -n grafana rollout restart deploy/grafana-deployment; check logs + its DB/datasources."
-
-        - alert: RolloutAborted
-          expr: rollout_phase{phase=~"Abort|Error|Timeout"} == 1
-          for: 5m
-          labels:
-            severity: warning
-            component: deployment
-          annotations:
-            summary: "Argo Rollout aborted — {{ $labels.namespace }}/{{ $labels.name }}"
-            description: "Rollout in Abort/Error/Timeout >5min (AnalysisTemplate fail, canary health-check, image-pull). New release stuck; users on old version."
-            action: "kubectl argo rollouts get rollout {{ $labels.name }} -n {{ $labels.namespace }}; check the AnalysisRun/canary; retry or abort."
-
-        - alert: EnvoyGatewayPodCompletedLoop
-          expr: |
-            increase(kube_pod_container_status_restarts_total{namespace="gateway",container="envoy"}[1h]) > 10
-          for: 10m
-          labels:
-            severity: warning
-            component: ingress
-          annotations:
-            dashboard_url: "/d/k8s-pod-overview?var-namespace=gateway&var-pod={{ $labels.pod }}"
-            summary: "Envoy-gateway pod restart-loop ({{ $value }} in 1h, threshold 10)"
-            description: "Repeated cold-starts hurt user-facing latency. If Reason=Completed: likely Talos-eviction race."
-            action: "kubectl -n gateway describe pod -l app.kubernetes.io/name=envoy; if Reason=Completed it's a Talos-eviction race — check node pressure."
-
         - alert: LokiDown
           expr: absent(up{job="monitoring/loki"}) or up{job="monitoring/loki"} == 0
           for: 10m
@@ -167,18 +102,6 @@ spec:
             description: "Alle Log-Alarme gehen verloren, auch die Pages. Metrik-Alarme sind nicht betroffen."
             action: "kubectl -n monitoring logs -l app.kubernetes.io/component=single-binary --since=30m | grep -i notif"
 
-        - alert: VectorPipelineDown
-          expr: absent(up{job="vector-aggregator"}) or absent(up{job="monitoring/vector-agent"}) or up{job=~".*vector.*"} == 0
-          for: 10m
-          labels:
-            severity: warning
-            component: observability
-          annotations:
-            dashboard_url: "/d/vector-throughput"
-            summary: 'Vector log-shipper {{ or $labels.instance $labels.job }} down'
-            description: "Vector agent/aggregator down >10min — pod logs not shipped to Loki/Elasticsearch."
-            action: "kubectl -n elastic-system get pod -l app.kubernetes.io/name=vector + logs; restart the agent/aggregator."
-
         - alert: VectorBufferUtilizationHigh
           expr: vector_buffer_size_bytes / vector_buffer_max_size_bytes > 0.8
           for: 15m
@@ -203,4 +126,3 @@ spec:
             summary: "Vector sink {{ $labels.component_id }} dropping events ({{ $value | humanize }}/s)"
             description: "Vector is discarding events at the {{ $labels.component_id }} sink for >15min — poison docs (ES mapping conflict), template-render failures or batch rejects. Logs silently lost. Check: kubectl logs -n elastic-system deploy/vector-aggregator | grep -v '^{' | grep ERROR"
             action: "kubectl logs -n elastic-system deploy/vector-aggregator | grep -v '^{' | grep ERROR — poison doc (ES mapping conflict) or sink backpressure; check ES disk/health."
-
