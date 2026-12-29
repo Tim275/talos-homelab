@@ -4,30 +4,31 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: create, cancel (stops, keeps data 30 days), resume, delete (removes all data) or invite (mail again)
+        description: create, cancel (stops, keeps data 30 days), resume, delete (removes all data), invite (one more person or mail again) or remove-user (one person)
         type: choice
-        options: [create, cancel, resume, delete, invite]
+        options: [create, cancel, resume, delete, invite, remove-user]
         default: create
       customer:
         description: Customer number, 1-5 letters then 2-12 digits, e.g. k100
         required: true
       services:
-        description: Comma separated, e.g. n8n
+        description: Comma separated, e.g. n8n (only for create)
         required: false
         default: n8n
       address:
-        description: Name chosen by the customer, hosts become <address>-<service> (needed for create)
+        description: Name chosen by the customer, hosts become <address>-<service> (only for create)
         required: false
       email:
-        description: Contact of the customer, gets the invitation
+        description: Contact of the customer (needed for invite and remove-user)
         required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: customer
+  group: ${{ inputs.action == 'remove-user' && github.run_id || 'customer' }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
   approve:
@@ -41,7 +42,7 @@ jobs:
 
   order:
     needs: approve
-    if: ${{ !cancelled() && inputs.action != 'invite' && (inputs.action != 'delete' || needs.approve.result == 'success') }}
+    if: ${{ !cancelled() && inputs.action != 'invite' && inputs.action != 'remove-user' && (inputs.action != 'delete' || needs.approve.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -54,6 +55,7 @@ jobs:
           permission-pull-requests: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: main
           token: ${{ steps.app.outputs.token }}
       - run: .github/scripts/customer.sh
         env:
@@ -67,12 +69,13 @@ jobs:
 
   access:
     needs: order
-    if: ${{ !cancelled() && needs.order.result != 'failure' && (inputs.action != 'delete' || needs.order.result == 'success') && (inputs.action != 'create' || inputs.email != '') && (inputs.action != 'invite' || inputs.email != '') }}
+    if: ${{ !cancelled() && needs.order.result != 'failure' && (inputs.action != 'delete' || needs.order.result == 'success') }}
     runs-on: tofu
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: main
           persist-credentials: false
       - run: .github/scripts/customer-access.sh
         env:

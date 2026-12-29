@@ -1,30 +1,59 @@
-#!/bin/sh
-set -eu
-: "${ACTION:?}" "${CUSTOMER:?}"
+#!/usr/bin/env bash
+set -euo pipefail
+shopt -s inherit_errexit
+export LC_ALL=C
+: "${ACTION:?}"
 
-CUSTOMER=$(printf '%s' "$CUSTOMER" | tr '[:upper:]' '[:lower:]')
-echo "$CUSTOMER" | LC_ALL=C grep -Eq '^[a-z]{1,5}[0-9]{2,12}$' || { echo "customer number invalid: $CUSTOMER"; exit 1; }
-ADDRESS=$(printf '%s' "${ADDRESS:-}" | tr '[:upper:]' '[:lower:]')
-if [ "$ACTION" = create ] || [ "$ACTION" = invite ]; then
-  echo "$ADDRESS" | LC_ALL=C grep -Eq '^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$' || { echo "address invalid: $ADDRESS"; exit 1; }
-fi
+customer_number='^[a-z]{1,5}[0-9]{2,12}$'
 SERVICES=$(printf '%s' "${SERVICES:-}" | tr '[:upper:],' '[:lower:] ' | xargs -n1 | sort -u)
-EMAIL=$(jq -r '.inputs.email // ""' "$GITHUB_EVENT_PATH" | tr '[:upper:]' '[:lower:]')
+ADDRESS=$(printf '%s' "${ADDRESS:-}" | tr '[:upper:]' '[:lower:]')
+EMAIL=$(jq -r '.inputs.email // ""' "$GITHUB_EVENT_PATH")
+[ -z "$EMAIL" ] || echo "::add-mask::$EMAIL"
+EMAIL=$(printf '%s' "$EMAIL" | tr '[:upper:]' '[:lower:]')
 [ -z "$EMAIL" ] || echo "::add-mask::$EMAIL"
 
 KC=${KC:-http://keycloak-service.keycloak.svc.cluster.local:8080}
 REALM=customers
 domain=$(sed -n 's/^  domain: //p' kubernetes/platform/automation/crossplane/overlays/prod/environment.yaml)
 
+die() { echo "$1"; exit 1; }
+report() { echo "$1" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
+
+if [ "$ACTION" != expire ]; then
+  CUSTOMER=$(printf '%s' "${CUSTOMER:?}" | tr '[:upper:]' '[:lower:]')
+  [[ $CUSTOMER =~ $customer_number ]] || die "customer number invalid"
+fi
+
+case $ACTION in
+  create)
+    [ -n "$EMAIL" ] || { report "no email given, nobody invited"; exit 0; }
+    ;;
+  invite)
+    order=kubernetes/customers/prod/$CUSTOMER.yaml
+    [ -e "$order" ] || die "no order for $CUSTOMER in prod"
+    ! grep -qx '  suspended: true' "$order" || die "$CUSTOMER is cancelled, resume first"
+    ADDRESS=$(sed -n 's/^  address: //p' "$order" | tr -d "\"'")
+    SERVICES=$(sed -n '/^  services:/,/^  [a-z]/s/^ *- //p' "$order")
+    ;;
+  remove-user|cancel|resume|delete|expire) ;;
+  *) die "unknown action: $ACTION" ;;
+esac
+
+case $ACTION in
+  create|invite|remove-user)
+    [[ $EMAIL =~ ^[^@[:space:]]+@[^@[:space:]]+\.[a-z]{2,}$ ]] || die "email missing or invalid"
+    ;;
+esac
+
 if [ "$ACTION" = create ] || [ "$ACTION" = invite ]; then
-  [ -n "$ADDRESS" ] && [ -n "$SERVICES" ] || { echo "address and services are needed to invite"; exit 1; }
-  echo "$EMAIL" | LC_ALL=C grep -Eq '^[^@[:space:]]+@[^@[:space:]]+\.[a-z]{2,}$' || { echo "email missing or invalid"; exit 1; }
+  [[ $ADDRESS =~ ^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$ ]] || die "address invalid"
+  [ -n "$SERVICES" ] || die "no services"
   for s in $SERVICES; do
     url=https://$ADDRESS-$s.$domain/healthz
     tries=0
     until curl -sf -o /dev/null --max-time 10 "$url"; do
       tries=$((tries + 1))
-      [ $tries -lt 60 ] || { echo "$url did not answer within 30 minutes, run the workflow again with action invite once the order is live"; exit 1; }
+      [ $tries -lt 60 ] || die "$url did not answer within 30 minutes, run the workflow again with action invite once the order is live"
       sleep 30
     done
   done
@@ -34,78 +63,146 @@ secret=${CLIENT_SECRET:-}
 if [ -z "$secret" ]; then
   sa=/var/run/secrets/kubernetes.io/serviceaccount
   secret=$(curl -sSf --cacert $sa/ca.crt -H "Authorization: Bearer $(cat $sa/token)" \
-    https://kubernetes.default.svc/api/v1/namespaces/keycloak/secrets/keycloak-customer-invite-client-secret | jq -r .data.clientSecret | base64 -d)
+    https://kubernetes.default.svc/api/v1/namespaces/keycloak/secrets/keycloak-customer-invite-client-secret | jq -r '.data.clientSecret // ""' | base64 -d)
 fi
-[ -n "$secret" ] || { echo "client secret of customer-invite not readable"; exit 1; }
+[ -n "$secret" ] || die "client secret of customer-invite not readable"
 echo "::add-mask::$secret"
-token=$(curl -sSf -d grant_type=client_credentials -d client_id=customer-invite --data-urlencode "client_secret=$secret" \
-  "$KC/realms/$REALM/protocol/openid-connect/token" | jq -r .access_token)
-[ -n "$token" ] && [ "$token" != null ] || { echo "login as customer-invite failed"; exit 1; }
+token=$(curl -sSf --max-time 30 -d grant_type=client_credentials -d client_id=customer-invite --data-urlencode "client_secret=$secret" \
+  "$KC/realms/$REALM/protocol/openid-connect/token" | jq -r '.access_token // ""')
+[ -n "$token" ] || die "login as customer-invite failed"
 echo "::add-mask::$token"
 
 api() {
   method=$1 path=$2
   shift 2
-  curl -sSf -X "$method" -H "Authorization: Bearer $token" -H "Content-Type: application/json" "$KC/admin/realms/$REALM$path" "$@"
+  curl -sSf --max-time 30 -X "$method" -H "Authorization: Bearer $token" -H "Content-Type: application/json" "$KC/admin/realms/$REALM$path" "$@"
 }
-group_id() {
-  api GET /groups -G --data-urlencode "search=$CUSTOMER" --data-urlencode exact=true | jq -r --arg n "$CUSTOMER" '.[] | select(.name == $n) | .id'
+# fails on anything but a JSON array
+list() {
+  api GET "$@" | jq -ce arrays
+}
+members() {
+  list "/groups/$1/members?max=1000" | jq -r '.[].id'
+}
+group_count() {
+  list "/users/$1/groups" | jq 'length'
+}
+has_password() {
+  list "/users/$1/credentials" | jq 'any(.[]; .type == "password")'
 }
 set_enabled() {
-  api PUT "/users/$1" -d "$(api GET "/users/$1" | jq -c --argjson e "$2" '.enabled = $e')"
+  user=$(api GET "/users/$1" | jq -c --argjson e "$2" '.enabled = $e')
+  api PUT "/users/$1" -d "$user"
+}
+leave_group() {
+  api DELETE "/users/$1/groups/$gid"
+  api POST "/users/$1/logout"
 }
 
-gid=$(group_id)
+if [ "$ACTION" = expire ]; then
+  # same 72h as the invitation link
+  before=$((($(date +%s) - 259200) * 1000))
+  groups=$(list "/groups?max=1000" | jq -r --arg n "$customer_number" '.[] | select(.name | test($n)) | .id')
+  expired=0
+  for g in $groups; do
+    ids=$(list "/groups/$g/members?max=1000" | jq -r --argjson b "$before" '.[] | select((.createdTimestamp // $b) < $b) | .id')
+    for id in $ids; do
+      accepted=$(has_password "$id")
+      [ "$accepted" = false ] || continue
+      api DELETE "/users/$id"
+      expired=$((expired + 1))
+    done
+  done
+  report "expire: $expired invitations never accepted, users removed"
+  exit 0
+fi
 
-members() {
-  api GET "/groups/$gid/members?max=1000" | jq -r '.[].id'
-}
+gid=$(list /groups -G --data-urlencode "search=$CUSTOMER" --data-urlencode exact=true | jq -r --arg n "$CUSTOMER" '.[] | select(.name == $n) | .id')
+if [ -z "$gid" ]; then
+  case $ACTION in
+    cancel|resume|delete) report "no group $CUSTOMER, nothing to $ACTION"; exit 0 ;;
+    *) die "group $CUSTOMER missing in realm $REALM, is the order synced?" ;;
+  esac
+fi
 
 case $ACTION in
   cancel|resume)
-    [ -n "$gid" ] || { echo "no group $CUSTOMER, nothing to change"; exit 0; }
-    enable=true
-    [ "$ACTION" = cancel ] && enable=false
-    count=0
-    for id in $(members); do
+    enable=true count=0 kept=0
+    [ "$ACTION" = resume ] || enable=false
+    ids=$(members "$gid")
+    for id in $ids; do
+      n=$(group_count "$id")
+      if [ "$n" -gt 1 ]; then
+        kept=$((kept + 1))
+        continue
+      fi
       set_enabled "$id" "$enable"
       [ "$enable" = true ] || api POST "/users/$id/logout"
       count=$((count + 1))
     done
-    echo "$ACTION: $count users of $CUSTOMER, enabled=$enable" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+    report "$ACTION: $count users of $CUSTOMER, enabled=$enable, $kept unchanged because of other customers"
     exit 0
     ;;
   delete)
-    [ -n "$gid" ] || { echo "no group $CUSTOMER, nothing to delete"; exit 0; }
     deleted=0 kept=0
-    for id in $(members); do
-      if [ "$(api GET "/users/$id/groups" | jq 'length')" -le 1 ]; then
+    ids=$(members "$gid")
+    for id in $ids; do
+      n=$(group_count "$id")
+      if [ "$n" -gt 1 ]; then
+        leave_group "$id"
+        kept=$((kept + 1))
+      else
         api DELETE "/users/$id"
         deleted=$((deleted + 1))
-      else
-        api DELETE "/users/$id/groups/$gid"
-        kept=$((kept + 1))
       fi
     done
-    echo "delete: $deleted users of $CUSTOMER removed, $kept kept for other customers" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+    report "delete: $deleted users of $CUSTOMER removed, $kept kept for other customers"
     exit 0
     ;;
 esac
 
-[ -n "$gid" ] || { echo "group $CUSTOMER missing in realm $REALM, is the order synced?"; exit 1; }
-user_id() {
-  api GET /users -G --data-urlencode "email=$EMAIL" --data-urlencode exact=true | jq -r '.[0].id // empty'
-}
-uid=$(user_id)
-if [ -z "$uid" ]; then
-  api POST /users -d "$(jq -cn --arg e "$EMAIL" '{username: $e, email: $e, enabled: true}')"
-  uid=$(user_id)
-else
-  set_enabled "$uid" true
+uid=$(list /users -G --data-urlencode "email=$EMAIL" --data-urlencode exact=true | jq -r '.[0].id // empty')
+groups='[]'
+[ -z "$uid" ] || groups=$(list "/users/$uid/groups" | jq -c 'map({id, path})')
+member=$(jq -n --argjson g "$groups" --arg id "$gid" 'any($g[]; .id == $id)')
+
+if [ "$ACTION" = remove-user ]; then
+  [ "$member" = true ] || die "this email is not a user of $CUSTOMER"
+  n=$(jq -n --argjson g "$groups" '$g | length')
+  if [ "$n" -gt 1 ]; then
+    leave_group "$uid"
+    report "remove-user: 1 user taken out of $CUSTOMER, account kept for other customers"
+  else
+    api DELETE "/users/$uid"
+    report "remove-user: 1 user of $CUSTOMER deleted"
+  fi
+  exit 0
 fi
-api PUT "/users/$uid/groups/$gid"
-service=$(printf '%s\n' $SERVICES | head -1)
+
+if [ -n "$uid" ]; then
+  accepted=$(has_password "$uid")
+  if [ "$accepted" = true ]; then
+    set_enabled "$uid" true
+    if [ "$member" = false ]; then
+      api PUT "/users/$uid/groups/$gid"
+      report "$ACTION: existing account added to $CUSTOMER, no mail needed"
+      exit 0
+    fi
+  elif [ "$accepted" = false ]; then
+    # a new user id makes older links useless
+    api DELETE "/users/$uid"
+    uid=
+  else
+    die "credentials of the user not readable"
+  fi
+fi
+if [ -z "$uid" ]; then
+  user=$(jq -cn --arg e "$EMAIL" --arg c "/$CUSTOMER" --argjson g "$groups" '{username: $e, email: $e, enabled: true, groups: ([$g[].path, $c] | unique)}')
+  api POST /users -d "$user"
+  uid=$(list /users -G --data-urlencode "email=$EMAIL" --data-urlencode exact=true | jq -r '.[0].id // empty')
+  [ -n "$uid" ] || die "user was not created"
+fi
+service=$(printf '%s\n' "$SERVICES" | sed -n 1p)
 redirect=$(jq -rn --arg u "https://$ADDRESS-$service.$domain/" '$u | @uri')
 api PUT "/users/$uid/execute-actions-email?client_id=$service-$CUSTOMER&redirect_uri=$redirect" -d '["VERIFY_EMAIL","UPDATE_PASSWORD","CONFIGURE_TOTP"]'
-echo "invitation sent for $CUSTOMER" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
-#
+report "$ACTION: invitation for $CUSTOMER handed to the mail provider, valid for 72 hours"

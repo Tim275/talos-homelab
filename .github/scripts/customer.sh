@@ -77,9 +77,9 @@ for e in $environments; do
     url=$(gh pr create --base main --head "$branch" --title "$ACTION $CUSTOMER ($e)" --body "Merges itself once the checks pass.")
     gh pr merge --auto --squash "$url"
   elif [ "${AUTOMERGE:-}" = true ]; then
-    url=$(gh pr create --base main --head "$branch" --title "$ACTION $CUSTOMER ($e)" --body "Retention of 30 days is over, merges itself once the checks pass.")
+    url=$(gh pr create --base main --head "$branch" --title "$ACTION $CUSTOMER ($e)" --body "Retention of 30 days is over, merges itself once the checks pass. Then sync customers in Argo CD with Prune.")
     gh pr merge --auto --squash "$url"
   else
-    gh pr create --base main --head "$branch" --title "$ACTION $CUSTOMER ($e)" --body "Merge by hand once staging runs, then sync customers in Argo CD."
+    gh pr create --base main --head "$branch" --title "$ACTION $CUSTOMER ($e)" --body "Merge by hand once staging runs, then sync customers in Argo CD, after delete with Prune."
   fi
 done
