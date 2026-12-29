@@ -1,0 +1,29 @@
+rule_files:
+  - .rules.generated.yaml
+evaluation_interval: 1m
+tests:
+  # Reihen entstehen erst mit dem Kill, nie mit 0
+  - interval: 1m
+    input_series:
+      - series: 'kube_pod_container_status_last_terminated_timestamp{namespace="a",pod="p",container="c"}'
+        values: '_x10 600x900'
+      - series: 'kube_pod_container_status_last_terminated_reason{namespace="a",pod="p",container="c",reason="OOMKilled"}'
+        values: '_x10 1x900'
+      # Node-Neustart: Exit 137 ohne OOM
+      - series: 'kube_pod_container_status_last_terminated_timestamp{namespace="a",pod="reboot",container="c"}'
+        values: '_x10 600x900'
+      - series: 'kube_pod_container_status_last_terminated_reason{namespace="a",pod="reboot",container="c",reason="Error"}'
+        values: '_x10 1x900'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ContainerOOMKilled",alertstate="firing",pod="p",severity="warning"})
+        eval_time: 12m
+        exp_samples: [{value: 1}]
+      - expr: count(ALERTS{alertname="ContainerOOMKilled",alertstate="firing",pod="p"})
+        eval_time: 9h30m
+        exp_samples: [{value: 1}]
+      - expr: count(ALERTS{alertname="ContainerOOMKilled",alertstate="firing"})
+        eval_time: 11h
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ContainerOOMKilled",pod="reboot"})
+        eval_time: 20m
+        exp_samples: []

@@ -37,14 +37,20 @@ spec:
             action: "kubectl logs -n {{ $labels.namespace }} {{ $labels.pod }} --previous; describe for the crash reason; fix config/image/resources."
 
         - alert: ContainerOOMKilled
-          expr: increase(kube_pod_container_status_terminated_reason{reason="OOMKilled"}[15m]) > 0
+          expr: |
+            max by (namespace, pod, container) (
+              time() - kube_pod_container_status_last_terminated_timestamp < 1800
+              and on (namespace, pod, container)
+              kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1
+            )
+          keep_firing_for: 10h # bis nach der Nachtruhe
           labels:
             severity: warning
             component: application
           annotations:
             dashboard_url: "/d/k8s-pod-overview?var-namespace={{ $labels.namespace }}&var-pod={{ $labels.pod }}"
-            summary: "OOM kill: {{ $labels.namespace }}/{{ $labels.pod }}/{{ $labels.container }} ({{ $value }} in 15min)"
-            description: "Container OOM-killed in last 15min — raise memory limit or fix a leak."
+            summary: "OOM kill: {{ $labels.namespace }}/{{ $labels.pod }}/{{ $labels.container }}"
+            description: "The kernel killed the container at its memory limit. Stays active for 10h after the last kill."
             action: "Raise {{ $labels.container }}'s memory limit or fix the leak; kubectl describe pod -n {{ $labels.namespace }} {{ $labels.pod }}."
 
         - alert: PodNotReady

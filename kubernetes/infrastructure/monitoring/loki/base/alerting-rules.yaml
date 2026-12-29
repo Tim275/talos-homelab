@@ -160,14 +160,13 @@ data:
               description: "client-go leaderelection, meist API-Server-Latenz. Operator crasht by-design und startet neu. Transiente Spikes <5× pro 30min sind erwartet unter etcd-Last, alarmen nur bei sustained Problemen (>5× für 15min)."
               action: "kubectl get pods -n {{ $labels.namespace }}; kubectl describe node ctrl-0 | grep -A5 Conditions"
 
-          - alert: LogsOOMKillBurst
-            expr: 'sum by (namespace, pod) (count_over_time({namespace=~".+", pod!~"loki.*"} |~ "(?i)out of memory: killed process" [10m])) > 3'
-            for: 5m
+          - alert: LogsNodeOutOfMemory
+            expr: 'sum by (node) (count_over_time({source="talos", talos_service=~"kernel|controller-runtime"} |~ "Out of memory: Killed process|OOM controller triggered" [10h])) > 0'
             labels: {severity: warning, component: platform, source: loki}
             annotations:
-              summary: "Mehrere OOM-Kills in 10min ({{ $value }})"
-              description: "Der Kernel killt Prozesse wegen Speichermangel — steht im Log, bevor ein Restart sichtbar wird."
-              action: "Loki: {namespace=~\".+\"} |~ \"out of memory: killed process\" — zeigt Pod+Prozess. Dann kubectl top pods -A --sort-by=memory."
+              summary: "Node {{ $labels.node }} out of memory, processes killed"
+              description: "Der ganze Node hatte keinen Speicher mehr. Talos beendet dann ganze Pods, Kubernetes zeigt nur Error/137 statt OOMKilled."
+              action: "Loki: {source=\"talos\", node=\"{{ $labels.node }}\"} |~ \"SIGKILL to cgroup|Killed process\" zeigt Pod-UID oder Prozess. Dann kubectl top pods -A --sort-by=memory."
 
           - alert: LogsPanicDetected
             expr: 'label_replace(sum by (namespace, pod) (count_over_time({namespace=~".+", pod!~"loki.*"} |~ "(?i)(panic:|fatal error:|runtime error:)" [30m])) > 5, "tenant", "$1", "namespace", "(drova)")'
@@ -233,7 +232,7 @@ data:
         interval: 1m
         rules:
           - alert: LogsDatabaseLoginFailure
-            expr: 'sum by (namespace, pod) (count_over_time({namespace=~"drova|n8n|keycloak|cnpg-system"} |~ "server login has been failing|password authentication failed" [10m])) > 20'
+            expr: 'sum by (namespace, pod) (count_over_time({namespace=~"postgres|drova|n8n|keycloak|cnpg-system"} |~ "server login has been failing|password authentication failed" [10m])) > 20'
             for: 2m
             labels: {severity: warning, component: data, source: loki}
             annotations:
