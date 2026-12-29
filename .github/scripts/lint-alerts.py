@@ -22,6 +22,8 @@ import yaml
 REQUIRED_ANNOTATIONS = ["summary"]
 REQUIRED_LABELS = ["severity"]
 VALID_SEVERITIES = {"critical", "warning", "info"}
+# neue Regel: alte streichen oder die Grenze bewusst anheben
+MAX_ALERTS = 150
 ALERTS_TREE = "kubernetes/infrastructure/monitoring/alerting/"
 LOCATION_WHITELIST: tuple[str, ...] = (
     # Recording-Rules + lokale Alerts des Edge-Prometheus — gehoeren zu einer
@@ -107,9 +109,12 @@ def main(root: str) -> int:
     annotation_failures = 0
     location_failures = 0
     files_checked = 0
+    alerts = 0
 
     for path, doc in iter_prometheus_rules(root_path):
         files_checked += 1
+        if ALERTS_TREE in path.as_posix():
+            alerts += sum("alert" in r for g in doc.get("spec", {}).get("groups") or [] for r in g.get("rules") or [])
 
         if not check_location(path):
             print(
@@ -131,11 +136,14 @@ def main(root: str) -> int:
                 print(f"  - {v}")
             annotation_failures += 1
 
-    print(f"\nSummary: {files_checked} PrometheusRule files checked")
+    print(f"\nSummary: {files_checked} PrometheusRule files checked, {alerts} alerts (max {MAX_ALERTS})")
     print(f"  syntax failures: {syntax_failures}")
     print(f"  annotation failures: {annotation_failures}")
     print(f"  location failures: {location_failures}")
 
+    if alerts > MAX_ALERTS:
+        print(f"::error::{alerts} alerts, limit is {MAX_ALERTS}: remove one or raise MAX_ALERTS on purpose")
+        return 1
     if syntax_failures or annotation_failures or location_failures:
         return 1
     return 0

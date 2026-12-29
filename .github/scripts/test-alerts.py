@@ -6,8 +6,10 @@ Extracts every .spec.groups from PrometheusRule CRs into one raw rules file
 on each *_test.yaml in that directory. The test files reference the generated
 rules via `rule_files: [.rules.generated.yaml]`.
 """
+import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import yaml
@@ -38,6 +40,31 @@ def extract_rules(root: Path) -> int:
     return len(groups)
 
 
+def untested_critical() -> list[str]:
+    """Critical alerts that no test makes fire."""
+    fires = set()
+    for tf in TESTS_DIR.glob("*_test.yaml"):
+        for case in (yaml.safe_load(tf.read_text()) or {}).get("tests") or []:
+            for t in case.get("alert_rule_test") or []:
+                fires |= {(t["alertname"], a["exp_labels"].get("severity")) for a in t.get("exp_alerts") or []}
+            for t in case.get("promql_expr_test") or []:
+                for s in t.get("exp_samples") or []:
+                    m = re.search(r'alertname="(\w+)".*severity="(\w+)"', s.get("labels") or "")
+                    if m and s["value"] > 0 and 'alertstate="firing"' in t["expr"]:
+                        fires.add(m.groups())
+    groups = yaml.safe_load(GENERATED.read_text())["groups"]
+    return sorted(
+        r["alert"]
+        for g in groups
+        for r in g.get("rules") or []
+        if "alert" in r and r["labels"]["severity"] == "critical" and (r["alert"], "critical") not in fires
+    )
+
+
+def run_test(tf: Path) -> subprocess.CompletedProcess:
+    return subprocess.run(["promtool", "test", "rules", tf.name], capture_output=True, text=True, cwd=TESTS_DIR)
+
+
 def main(root: str = "kubernetes") -> int:
     n = extract_rules(Path(root))
     print(f"extracted {n} rule groups from {root}")
@@ -46,20 +73,19 @@ def main(root: str = "kubernetes") -> int:
         print("no *_test.yaml files found")
         return 1
     failures = 0
-    for tf in test_files:
-        proc = subprocess.run(
-            ["promtool", "test", "rules", tf.name],
-            capture_output=True,
-            text=True,
-            cwd=TESTS_DIR,
-        )
+    with ThreadPoolExecutor() as pool:
+        procs = pool.map(run_test, test_files)
+    for tf, proc in zip(test_files, procs):
         print(f"--- {tf.name} ---")
         print((proc.stdout + proc.stderr).strip())
         if proc.returncode != 0:
             failures += 1
+    untested = untested_critical()
     GENERATED.unlink(missing_ok=True)
+    for name in untested:
+        print(f"::error::{name} is critical but no test makes it fire")
     print(f"\nSummary: {len(test_files)} test file(s), {failures} failed")
-    return 1 if failures else 0
+    return 1 if failures or untested else 0
 
 
 if __name__ == "__main__":
