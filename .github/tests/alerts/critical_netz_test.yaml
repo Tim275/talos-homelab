@@ -1,0 +1,208 @@
+rule_files:
+  - .rules.generated.yaml
+evaluation_interval: 1m
+tests:
+  # ein Agent down ist kein Page, zwei schon
+  - interval: 1m
+    input_series:
+      - series: 'up{job="cilium-agent",node="ctrl-0"}'
+        values: '1x30'
+      - series: 'up{job="cilium-agent",node="worker-1"}'
+        values: '1x5 0x25'
+      - series: 'up{job="cilium-agent",node="worker-2"}'
+        values: '1x15 0x15'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="CiliumAgentsCrashing"})
+        eval_time: 14m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="CiliumAgentsCrashing"})
+        eval_time: 25m
+        exp_samples: [{labels: '{alertname="CiliumAgentsCrashing",severity="critical"}', value: 1}]
+
+  # genau die Haelfte der Ziele weg reicht nicht, alle weg schon
+  - interval: 30s
+    input_series:
+      - series: 'probe_success{job="blackbox-external",instance="https://1.1.1.1"}'
+        values: '1x10 0x50'
+      - series: 'probe_success{job="blackbox-external",instance="https://8.8.8.8"}'
+        values: '1x10 0x50'
+      - series: 'probe_success{job="blackbox-external",instance="https://github.com"}'
+        values: '1x40 0x20'
+      - series: 'probe_success{job="blackbox-external",instance="https://cloudflare.com"}'
+        values: '1x40 0x20'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="InternetConnectivityLost"})
+        eval_time: 18m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="InternetConnectivityLost"})
+        eval_time: 28m
+        exp_samples: [{labels: '{alertname="InternetConnectivityLost",severity="critical"}', value: 1}]
+
+  # drova ohne Endpoints, n8n laeuft weiter
+  - interval: 1m
+    input_series:
+      - series: 'envoy_cluster_upstream_rq_xx{namespace="gateway",envoy_cluster_name="httproute/n8n/n8n/rule/3",envoy_response_code_class="2"}'
+        values: '0+8x440'
+      - series: 'envoy_cluster_upstream_rq_xx{namespace="gateway",envoy_cluster_name="httproute/drova/drova-api/rule/1",envoy_response_code_class="2"}'
+        values: '0+8x390 3120x50'
+      - series: 'envoy_cluster_upstream_rq_xx{namespace="gateway",envoy_cluster_name="httproute/drova/drova-api/rule/1",envoy_response_code_class="5"}'
+        values: '_x390 8+8x49'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="EnvoyEdgeSLOSlowBurn"})
+        eval_time: 435m
+        exp_samples: [{labels: '{alertname="EnvoyEdgeSLOSlowBurn",severity="critical"}', value: 1}]
+
+  # 20 Minuten 503 bleiben im 6h-Fenster unter 3 %
+  - interval: 1m
+    input_series:
+      - series: 'envoy_cluster_upstream_rq_xx{namespace="gateway",envoy_cluster_name="httproute/n8n/n8n/rule/3",envoy_response_code_class="2"}'
+        values: '0+8x440'
+      - series: 'envoy_cluster_upstream_rq_xx{namespace="gateway",envoy_cluster_name="httproute/drova/drova-api/rule/1",envoy_response_code_class="2"}'
+        values: '0+8x390 3120x19 3128+8x30'
+      - series: 'envoy_cluster_upstream_rq_xx{namespace="gateway",envoy_cluster_name="httproute/drova/drova-api/rule/1",envoy_response_code_class="5"}'
+        values: '_x390 8+8x19 160x30'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="EnvoyEdgeSLOSlowBurn"})
+        eval_time: 427m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="EnvoyEdgeSLOSlowBurn"})
+        eval_time: 435m
+        exp_samples: []
+
+  # drova bleibt weg
+  - interval: 30s
+    input_series:
+      - series: 'probe_success{instance="https://drova.timourhomelab.org/config"}'
+        values: '1x130 0x30'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="DrovaProbeBurnRateFast"})
+        eval_time: 75m
+        exp_samples: [{labels: '{alertname="DrovaProbeBurnRateFast",severity="critical"}', value: 1}]
+
+  # 4 Minuten Aussetzer sind 6,7 % der Stunde, Schwelle 7,2 %
+  - interval: 30s
+    input_series:
+      - series: 'probe_success{instance="https://drova.timourhomelab.org/config"}'
+        values: '1x130 0x7 1x30'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="DrovaProbeBurnRateFast"})
+        eval_time: 72m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="DrovaProbeBurnRateFast"})
+        eval_time: 78m
+        exp_samples: []
+
+  # drova bleibt weg, 6h Vorlauf fuer das lange Fenster
+  - interval: 30s
+    input_series:
+      - series: 'probe_success{instance="https://drova.timourhomelab.org/config"}'
+        values: '1x730 0x60'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="DrovaProbeBurnRateSlow"})
+        eval_time: 394m
+        exp_samples: [{labels: '{alertname="DrovaProbeBurnRateSlow",severity="critical"}', value: 1}]
+
+  # 21 Fehlproben sind 2,9 % von 6h, Schwelle 3 %
+  - interval: 30s
+    input_series:
+      - series: 'probe_success{instance="https://drova.timourhomelab.org/config"}'
+        values: '1x730 0x20 1x40'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="DrovaProbeBurnRateSlow"})
+        eval_time: 394m
+        exp_samples: []
+
+  # alle Backends ohne Endpoints, nur noch 503
+  - interval: 1m
+    input_series:
+      - series: 'envoy_cluster_upstream_rq_xx{namespace="gateway",envoy_cluster_name="httproute/n8n/n8n/rule/3",envoy_response_code_class="2"}'
+        values: '0+8x390 3120x60'
+      - series: 'envoy_cluster_upstream_rq_xx{namespace="gateway",envoy_cluster_name="httproute/n8n/n8n/rule/3",envoy_response_code_class="5"}'
+        values: '_x390 8+8x59'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="EnvoyEdgeSLOFastBurn"})
+        eval_time: 400m
+        exp_samples: [{labels: '{alertname="EnvoyEdgeSLOFastBurn",severity="critical"}', value: 1}]
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="EnvoyEdgeSLOFastBurn"})
+        eval_time: 440m
+        exp_samples: [{labels: '{alertname="EnvoyEdgeSLOFastBurn",severity="critical"}', value: 1}]
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="EnvoyEdgeSLOSlowBurn"})
+        eval_time: 440m
+        exp_samples: [{labels: '{alertname="EnvoyEdgeSLOSlowBurn",severity="critical"}', value: 1}]
+
+  # Kaltstart: 2 Minuten 503 ohne Vorgeschichte
+  - interval: 1m
+    input_series:
+      - series: 'envoy_cluster_upstream_rq_xx{namespace="gateway",envoy_cluster_name="httproute/n8n/n8n/rule/3",envoy_response_code_class="2"}'
+        values: '0+8x90'
+      - series: 'envoy_cluster_upstream_rq_xx{namespace="gateway",envoy_cluster_name="httproute/n8n/n8n/rule/3",envoy_response_code_class="5"}'
+        values: '0+8x2 16x88'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="EnvoyEdgeSLOFastBurn"})
+        eval_time: 5m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="EnvoyEdgeSLOFastBurn"})
+        eval_time: 8m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="EnvoyEdgeSLOSlowBurn"})
+        eval_time: 25m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="EnvoyEdgeSLOSlowBurn"})
+        eval_time: 40m
+        exp_samples: []
+
+  # Kaltstart: 2 Minuten Fehler ohne Vorgeschichte
+  - interval: 30s
+    input_series:
+      - series: 'probe_success{instance="https://drova.timourhomelab.org/config"}'
+        values: '0x3 1x100'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="DrovaProbeBurnRateFast"})
+        eval_time: 4m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="DrovaProbeBurnRateFast"})
+        eval_time: 6m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="DrovaProbeBurnRateSlow"})
+        eval_time: 20m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="DrovaProbeBurnRateSlow"})
+        eval_time: 30m
+        exp_samples: []
+
+  # Edge weg: die Pods starten immer neu, die Reihe kommt und geht
+  - interval: 1m
+    input_series:
+      - series: 'cloudflared_tunnel_ha_connections{job="cloudflared/cloudflared",pod="a"}'
+        values: '4x10 0x1 stale _x2 0x1 stale _x2 0x1 stale _x2 0x1 stale _x2 0x1 stale _x2 0x1 stale _x2 0x1 stale _x2 0x1 stale _x2'
+      - series: 'cloudflared_tunnel_ha_connections{job="cloudflared/cloudflared",pod="b"}'
+        values: '4x10 0x1 stale _x2 0x1 stale _x2 0x1 stale _x2 0x1 stale _x2 0x1 stale _x2 0x1 stale _x2 0x1 stale _x2 0x1 stale _x2'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="CloudflaredNoEdgeConnections"})
+        eval_time: 20m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="CloudflaredNoEdgeConnections"})
+        eval_time: 40m
+        exp_samples: [{labels: '{alertname="CloudflaredNoEdgeConnections",severity="critical"}', value: 1}]
+
+  # ein Pod haelt die Verbindung
+  - interval: 1m
+    input_series:
+      - series: 'cloudflared_tunnel_ha_connections{job="cloudflared/cloudflared",pod="a"}'
+        values: '4x10 0x40'
+      - series: 'cloudflared_tunnel_ha_connections{job="cloudflared/cloudflared",pod="b"}'
+        values: '4x50'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="CloudflaredNoEdgeConnections"})
+        eval_time: 45m
+        exp_samples: []
+
+  # kein cilium-agent im Scrape
+  - interval: 1m
+    input_series:
+      - series: 'up{job="kubelet",node="ctrl-0"}'
+        values: '1x30'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="CiliumAgentsCrashing"})
+        eval_time: 20m
+        exp_samples: [{labels: '{alertname="CiliumAgentsCrashing",severity="critical"}', value: 1}]

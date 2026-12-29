@@ -13,30 +13,30 @@ spec:
           expr: |
             1 - (
               (sum(rate(envoy_cluster_upstream_rq_xx{namespace="gateway", envoy_cluster_name=~"httproute/(drova|n8n|homepage)/.*", envoy_response_code_class="5"}[5m])) or vector(0))  # no 5xx = 0, not empty
-              / clamp_min(sum(rate(envoy_cluster_upstream_rq_total{namespace="gateway", envoy_cluster_name=~"httproute/(drova|n8n|homepage)/.*"}[5m])), 0.001)
+              / clamp_min(sum(rate(envoy_cluster_upstream_rq_xx{namespace="gateway", envoy_cluster_name=~"httproute/(drova|n8n|homepage)/.*"}[5m])), 0.001)
             )
         - record: slo:edge_availability:ratio_rate30m
           expr: |
             1 - (
               (sum(rate(envoy_cluster_upstream_rq_xx{namespace="gateway", envoy_cluster_name=~"httproute/(drova|n8n|homepage)/.*", envoy_response_code_class="5"}[30m])) or vector(0))
-              / clamp_min(sum(rate(envoy_cluster_upstream_rq_total{namespace="gateway", envoy_cluster_name=~"httproute/(drova|n8n|homepage)/.*"}[30m])), 0.001)
+              / clamp_min(sum(rate(envoy_cluster_upstream_rq_xx{namespace="gateway", envoy_cluster_name=~"httproute/(drova|n8n|homepage)/.*"}[30m])), 0.001)
             )
         - record: slo:edge_availability:ratio_rate1h
           expr: |
             1 - (
               (sum(rate(envoy_cluster_upstream_rq_xx{namespace="gateway", envoy_cluster_name=~"httproute/(drova|n8n|homepage)/.*", envoy_response_code_class="5"}[1h])) or vector(0))
-              / clamp_min(sum(rate(envoy_cluster_upstream_rq_total{namespace="gateway", envoy_cluster_name=~"httproute/(drova|n8n|homepage)/.*"}[1h])), 0.001)
+              / clamp_min(sum(rate(envoy_cluster_upstream_rq_xx{namespace="gateway", envoy_cluster_name=~"httproute/(drova|n8n|homepage)/.*"}[1h])), 0.001)
             )
         - record: slo:edge_availability:ratio_rate6h
           expr: |
             1 - (
               (sum(rate(envoy_cluster_upstream_rq_xx{namespace="gateway", envoy_cluster_name=~"httproute/(drova|n8n|homepage)/.*", envoy_response_code_class="5"}[6h])) or vector(0))
-              / clamp_min(sum(rate(envoy_cluster_upstream_rq_total{namespace="gateway", envoy_cluster_name=~"httproute/(drova|n8n|homepage)/.*"}[6h])), 0.001)
+              / clamp_min(sum(rate(envoy_cluster_upstream_rq_xx{namespace="gateway", envoy_cluster_name=~"httproute/(drova|n8n|homepage)/.*"}[6h])), 0.001)
             )
         - record: slo:edge_requests:rate5m
-          expr: sum(rate(envoy_cluster_upstream_rq_total{namespace="gateway", envoy_cluster_name=~"httproute/(drova|n8n|homepage)/.*"}[5m]))
+          expr: sum(rate(envoy_cluster_upstream_rq_xx{namespace="gateway", envoy_cluster_name=~"httproute/(drova|n8n|homepage)/.*"}[5m]))
         - record: slo:edge_requests:rate30m
-          expr: sum(rate(envoy_cluster_upstream_rq_total{namespace="gateway", envoy_cluster_name=~"httproute/(drova|n8n|homepage)/.*"}[30m]))
+          expr: sum(rate(envoy_cluster_upstream_rq_xx{namespace="gateway", envoy_cluster_name=~"httproute/(drova|n8n|homepage)/.*"}[30m]))
 
     - name: ingress-page
       interval: 60s
@@ -55,7 +55,7 @@ spec:
             action: "kubectl -n cloudflared get pod -l app=cloudflared + logs; check the tunnel token secret + Cloudflare dashboard tunnel status."
 
         - alert: CloudflaredNoEdgeConnections
-          expr: sum(cloudflared_tunnel_ha_connections) == 0
+          expr: sum(max_over_time(cloudflared_tunnel_ha_connections[15m])) == 0
           for: 5m
           labels:
             severity: critical
@@ -75,7 +75,7 @@ spec:
           expr: |
             100 * sum by (envoy_cluster_name) (rate(envoy_cluster_upstream_rq_xx{namespace="gateway", envoy_cluster_name=~"httproute/.*", envoy_response_code_class="5"}[5m]))
             /
-            clamp_min(sum by (envoy_cluster_name) (rate(envoy_cluster_upstream_rq_total{namespace="gateway", envoy_cluster_name=~"httproute/.*"}[5m])), 0.001)
+            clamp_min(sum by (envoy_cluster_name) (rate(envoy_cluster_upstream_rq_xx{namespace="gateway", envoy_cluster_name=~"httproute/.*"}[5m])), 0.001)
             > 5
           for: 5m
           labels:
@@ -94,6 +94,8 @@ spec:
             ((1 - slo:edge_availability:ratio_rate5m) > 0.072)
             and
             slo:edge_requests:rate5m > 0.01
+            and
+            count_over_time(slo:edge_requests:rate5m[1h]) > 30
           for: 2m
           labels:
             severity: critical
@@ -112,6 +114,8 @@ spec:
             ((1 - slo:edge_availability:ratio_rate30m) > 0.03)
             and
             slo:edge_requests:rate30m > 0.01
+            and
+            count_over_time(slo:edge_requests:rate30m[6h]) > 180
           for: 15m
           labels:
             severity: critical

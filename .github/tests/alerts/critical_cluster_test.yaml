@@ -1,0 +1,186 @@
+rule_files:
+  - .rules.generated.yaml
+evaluation_interval: 1m
+tests:
+  # apiserver antwortet nicht, up bleibt als 0
+  - interval: 1m
+    input_series:
+      - series: 'up{job="apiserver",instance="a"}'
+        values: '1x10 0x30'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="ClusterAPIServerDown"})
+        eval_time: 12m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="ClusterAPIServerDown"})
+        eval_time: 20m
+        exp_samples: [{labels: '{alertname="ClusterAPIServerDown",severity="critical"}', value: 1}]
+  # apiserver faellt aus der Service Discovery
+  - interval: 1m
+    input_series:
+      - series: 'up{job="apiserver",instance="a"}'
+        values: '1x10 stale'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="ClusterAPIServerDown"})
+        eval_time: 12m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="ClusterAPIServerDown"})
+        eval_time: 20m
+        exp_samples: [{labels: '{alertname="ClusterAPIServerDown",severity="critical"}', value: 1}]
+
+  # erst 0, dann ohne Reihe
+  - interval: 1m
+    input_series:
+      - series: 'up{job="apiserver",instance="a"}'
+        values: '1x10 0x1 stale _ 1x20'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="ClusterAPIServerDown"})
+        eval_time: 14m
+        exp_samples: [{labels: '{alertname="ClusterAPIServerDown",severity="critical"}', value: 1}]
+
+  # etcd weg
+  - interval: 1m
+    input_series:
+      - series: 'up{job="kube-etcd",instance="a"}'
+        values: '1x10 0x30'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="EtcdQuorumLoss"})
+        eval_time: 19m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="EtcdQuorumLoss"})
+        eval_time: 25m
+        exp_samples: [{labels: '{alertname="EtcdQuorumLoss",severity="critical"}', value: 1}]
+  # etcd nach zehn Proben wieder da
+  - interval: 1m
+    input_series:
+      - series: 'up{job="kube-etcd",instance="a"}'
+        values: '1x10 0x9 1x20'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="EtcdQuorumLoss"})
+        eval_time: 25m
+        exp_samples: []
+
+  # Datenbank bei 96 Prozent der Quota
+  - interval: 1m
+    input_series:
+      - series: 'etcd_mvcc_db_total_size_in_bytes{job="kube-etcd",instance="a"}'
+        values: '334811136x10 8246337208x30'
+      - series: 'etcd_server_quota_backend_bytes{job="kube-etcd",instance="a"}'
+        values: '8589934592x41'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="etcdDatabaseQuotaLowSpace"})
+        eval_time: 19m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="etcdDatabaseQuotaLowSpace"})
+        eval_time: 25m
+        exp_samples: [{labels: '{alertname="etcdDatabaseQuotaLowSpace",severity="critical"}', value: 1}]
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: etcdDatabaseQuotaLowSpace
+        exp_alerts:
+          - exp_labels: {severity: critical, component: control-plane, job: kube-etcd, instance: a}
+            exp_annotations:
+              runbook_url: "https://github.com/Tim275/talos-homelab/blob/main/docs/runbooks/control-plane.md#etcddatabasequotalowspace"
+              summary: "etcd database on a at 96% of quota"
+              dashboard_url: "/d/etcd"
+              description: "etcd stops accepting writes when the backend quota fills — full cluster write-outage."
+              action: "talosctl -n ctrl-0 etcd defrag; if quota itself is too small, raise --quota-backend-bytes."
+  # 94 Prozent reichen nicht
+  - interval: 1m
+    input_series:
+      - series: 'etcd_mvcc_db_total_size_in_bytes{job="kube-etcd",instance="a"}'
+        values: '8074538516x40'
+      - series: 'etcd_server_quota_backend_bytes{job="kube-etcd",instance="a"}'
+        values: '8589934592x40'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="etcdDatabaseQuotaLowSpace"})
+        eval_time: 30m
+        exp_samples: []
+
+  # kein CoreDNS Pod bereit
+  - interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_ready{namespace="kube-system",deployment="coredns"}'
+        values: '2x10 0x30'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="CoreDNSDown"})
+        eval_time: 12m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="CoreDNSDown"})
+        eval_time: 20m
+        exp_samples: [{labels: '{alertname="CoreDNSDown",severity="critical"}', value: 1}]
+  # CoreDNS Deployment weg
+  - interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_ready{namespace="kube-system",deployment="coredns"}'
+        values: '2x10 stale'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="CoreDNSDown"})
+        eval_time: 20m
+        exp_samples: [{labels: '{alertname="CoreDNSDown",severity="critical"}', value: 1}]
+  # ein Pod von zwei reicht
+  - interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_ready{namespace="kube-system",deployment="coredns"}'
+        values: '2x10 1x30'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="CoreDNSDown"})
+        eval_time: 30m
+        exp_samples: []
+
+  # Webhook tot: Zaehler entsteht erst mit der ersten Abweisung und steigt weiter
+  - interval: 1m
+    input_series:
+      - series: 'apiserver_admission_webhook_rejection_count{name="w",error_type="calling_webhook_error"}'
+        values: '_x10 1+1x30'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="AdmissionWebhookRejecting"})
+        eval_time: 19m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="AdmissionWebhookRejecting"})
+        eval_time: 25m
+        exp_samples: [{labels: '{alertname="AdmissionWebhookRejecting",severity="critical"}', value: 1}]
+  # kurzer Schub beim Neustart, Policy-Ablehnungen zaehlen nicht
+  - interval: 1m
+    input_series:
+      - series: 'apiserver_admission_webhook_rejection_count{name="w",error_type="calling_webhook_error"}'
+        values: '_x10 1+1x3 4x30'
+      - series: 'apiserver_admission_webhook_rejection_count{name="p",error_type="no_error"}'
+        values: '1+1x40'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="AdmissionWebhookRejecting"})
+        eval_time: 16m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="AdmissionWebhookRejecting"})
+        eval_time: 21m
+        exp_samples: []
+
+  # Keycloak nicht bereit
+  - interval: 1m
+    input_series:
+      - series: 'kube_statefulset_status_replicas_ready{namespace="keycloak",statefulset="keycloak"}'
+        values: '1x10 0x30'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="KeycloakDown"})
+        eval_time: 13m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="KeycloakDown"})
+        eval_time: 20m
+        exp_samples: [{labels: '{alertname="KeycloakDown",severity="critical"}', value: 1}]
+  # Keycloak StatefulSet weg
+  - interval: 1m
+    input_series:
+      - series: 'kube_statefulset_status_replicas_ready{namespace="keycloak",statefulset="keycloak"}'
+        values: '1x10 stale'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="KeycloakDown"})
+        eval_time: 20m
+        exp_samples: [{labels: '{alertname="KeycloakDown",severity="critical"}', value: 1}]
+  # Neustart mit zwei Minuten Luecke
+  - interval: 1m
+    input_series:
+      - series: 'kube_statefulset_status_replicas_ready{namespace="keycloak",statefulset="keycloak"}'
+        values: '1x10 0x1 1x20'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="KeycloakDown"})
+        eval_time: 20m
+        exp_samples: []

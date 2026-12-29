@@ -1,0 +1,123 @@
+rule_files:
+  - .rules.generated.yaml
+evaluation_interval: 1m
+tests:
+  # Host weg: up bleibt und wird 0; 3 min Neustart zaehlt nicht
+  - interval: 1m
+    input_series:
+      - series: 'up{job="proxmox-host-node",instance="192.168.0.50:9100"}'
+        values: '1x30'
+      - series: 'up{job="proxmox-host-node",instance="192.168.0.57:9100"}'
+        values: '1x10 0x20'
+      - series: 'up{job="proxmox-host-node",instance="192.168.0.59:9100"}'
+        values: '1x10 0x2 1x17'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="ProxmoxHostDown"})
+        eval_time: 13m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="ProxmoxHostDown"})
+        eval_time: 17m
+        exp_samples: [{labels: '{alertname="ProxmoxHostDown",severity="critical"}', value: 1}]
+
+  # Scrape-Ziele ganz weg
+  - interval: 1m
+    input_series:
+      - series: 'up{job="kubelet"}'
+        values: '1x10'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="ProxmoxHostDown"})
+        eval_time: 7m
+        exp_samples: [{labels: '{alertname="ProxmoxHostDown",severity="critical"}', value: 1}]
+
+  # 101 Grad feuert, 100 nicht
+  - interval: 1m
+    input_series:
+      - series: 'node_hwmon_temp_celsius{job="proxmox-host-node",instance="192.168.0.50:9100",chip="pci0000:00_0000:00:18_3",sensor="temp1"}'
+        values: '97x10 101x30'
+      - series: 'node_hwmon_sensor_label{job="proxmox-host-node",instance="192.168.0.50:9100",chip="pci0000:00_0000:00:18_3",sensor="temp1",label="Tctl"}'
+        values: '1x40'
+      - series: 'node_hwmon_temp_celsius{job="proxmox-host-node",instance="192.168.0.57:9100",chip="pci0000:00_0000:00:18_3",sensor="temp1"}'
+        values: '100x40'
+      - series: 'node_hwmon_sensor_label{job="proxmox-host-node",instance="192.168.0.57:9100",chip="pci0000:00_0000:00:18_3",sensor="temp1",label="Tctl"}'
+        values: '1x40'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="HostCPUTemperatureCritical"})
+        eval_time: 25m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="HostCPUTemperatureCritical"})
+        eval_time: 27m
+        exp_samples: [{labels: '{alertname="HostCPUTemperatureCritical",severity="critical"}', value: 1}]
+
+  # 4 % frei feuert, 6 % nicht
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="proxmox-host-node",instance="192.168.0.57:9100",mountpoint="/",fstype="ext4"}'
+        values: '6x10 4x20'
+      - series: 'node_filesystem_size_bytes{job="proxmox-host-node",instance="192.168.0.57:9100",mountpoint="/",fstype="ext4"}'
+        values: '100x30'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="HostRootFilesystemCritical"})
+        eval_time: 15m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="HostRootFilesystemCritical"})
+        eval_time: 17m
+        exp_samples: [{labels: '{alertname="HostRootFilesystemCritical",severity="critical"}', value: 1}]
+
+  # beide Exporter-Ziele melden den Storage, ein Alarm; 84 % nicht
+  - interval: 1m
+    input_series:
+      - series: 'pve_disk_usage_bytes{job="proxmox-pve",instance="192.168.0.50",id="storage/aoostar/local-zfs"}'
+        values: '84x10 86x20'
+      - series: 'pve_disk_size_bytes{job="proxmox-pve",instance="192.168.0.50",id="storage/aoostar/local-zfs"}'
+        values: '100x30'
+      - series: 'pve_disk_usage_bytes{job="proxmox-pve",instance="192.168.0.57",id="storage/aoostar/local-zfs"}'
+        values: '84x10 86x20'
+      - series: 'pve_disk_size_bytes{job="proxmox-pve",instance="192.168.0.57",id="storage/aoostar/local-zfs"}'
+        values: '100x30'
+      - series: 'pve_disk_usage_bytes{job="proxmox-pve",instance="192.168.0.50",id="storage/nipogi/local-lvm"}'
+        values: '84x30'
+      - series: 'pve_disk_size_bytes{job="proxmox-pve",instance="192.168.0.50",id="storage/nipogi/local-lvm"}'
+        values: '100x30'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="ProxmoxStorageCritical"})
+        eval_time: 20m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="ProxmoxStorageCritical"})
+        eval_time: 22m
+        exp_samples: [{labels: '{alertname="ProxmoxStorageCritical",severity="critical"}', value: 1}]
+
+  # alle Zustaende existieren immer, die 1 wandert; degraded ist nicht critical
+  - interval: 1m
+    input_series:
+      - series: 'node_zfs_zpool_state{job="proxmox-host-node",instance="192.168.0.59:9100",zpool="rpool",state="online"}'
+        values: '1x10 0x20'
+      - series: 'node_zfs_zpool_state{job="proxmox-host-node",instance="192.168.0.59:9100",zpool="rpool",state="suspended"}'
+        values: '0x10 1x20'
+      - series: 'node_zfs_zpool_state{job="proxmox-host-node",instance="192.168.0.50:9100",zpool="rpool",state="degraded"}'
+        values: '1x30'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="ProxmoxZfsPoolCritical"})
+        eval_time: 15m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="ProxmoxZfsPoolCritical"})
+        eval_time: 17m
+        exp_samples: [{labels: '{alertname="ProxmoxZfsPoolCritical",severity="critical"}', value: 1}]
+
+  # Volume voll (0 frei) feuert, 11 % frei nicht
+  - interval: 1m
+    input_series:
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="harbor",persistentvolumeclaim="redis-harbor-redis-harbor-0"}'
+        values: '40x10 0x20'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="harbor",persistentvolumeclaim="redis-harbor-redis-harbor-0"}'
+        values: '100x30'
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="trivy-system",persistentvolumeclaim="data-trivy-server-0"}'
+        values: '11x30'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="trivy-system",persistentvolumeclaim="data-trivy-server-0"}'
+        values: '100x30'
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="PVCCriticallyFull"})
+        eval_time: 15m
+        exp_samples: []
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",alertname="PVCCriticallyFull"})
+        eval_time: 17m
+        exp_samples: [{labels: '{alertname="PVCCriticallyFull",severity="critical"}', value: 1}]
