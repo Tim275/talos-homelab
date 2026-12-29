@@ -24,7 +24,7 @@ ceph osd df tree
 
 ## CephMonQuorumAtRisk
 
-Ein MON ist weg, es bleibt nur das Mindest-Quorum. Fällt noch einer aus, steht jeder I/O. Danach meldet auch der MGR nichts mehr, das Signal ist dann `RookCephMgrDown`.
+Ein MON ist weg, es bleibt nur das Mindest-Quorum. Fällt noch einer aus, steht jeder I/O. Ohne Quorum liefert der MGR weiter die letzten Werte, die Ceph-Alarme bleiben dann still. Das Signal ist [ProxmoxHostDown](hosts.md#proxmoxhostdown).
 
 ```bash
 ceph mon stat
@@ -36,7 +36,7 @@ ceph quorum_status -f json-pretty | grep -A5 quorum_names
 
 ## CephOSDMajorityDown
 
-Mehr als die Hälfte der OSDs ist down. Storage steht, Datenverlust möglich.
+Die Hälfte der OSDs oder mehr ist down. Storage steht, Datenverlust möglich.
 
 ```bash
 ceph osd tree
