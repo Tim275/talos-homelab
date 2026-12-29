@@ -31,7 +31,7 @@ case $ACTION in
   invite)
     order=kubernetes/customers/prod/$CUSTOMER.yaml
     [ -e "$order" ] || die "no order for $CUSTOMER in prod"
-    ! grep -qx '  suspended: true' "$order" || die "$CUSTOMER is cancelled, resume first"
+    ! grep -qsx '  suspended: true' "$order" "kubernetes/customers/staging/$CUSTOMER.yaml" || die "$CUSTOMER is cancelled, resume first"
     ADDRESS=$(sed -n 's/^  address: //p' "$order" | tr -d "\"'")
     SERVICES=$(sed -n '/^  services:/,/^  [a-z]/s/^ *- //p' "$order")
     ;;
