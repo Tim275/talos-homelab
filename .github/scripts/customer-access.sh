@@ -16,7 +16,10 @@ KC=${KC:-http://keycloak-service.keycloak.svc.cluster.local:8080}
 REALM=customers
 domain=$(sed -n 's/^  domain: //p' kubernetes/platform/automation/crossplane/overlays/prod/environment.yaml)
 
-die() { echo "$1"; exit 1; }
+cancelled() {
+  grep -qsx '  suspended: true' "kubernetes/customers/prod/$1.yaml" "kubernetes/customers/staging/$1.yaml"
+}
+die() { echo "$1" >&2; exit 1; }
 report() { echo "$1" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
 
 if [ "$ACTION" != expire ]; then
@@ -31,7 +34,7 @@ case $ACTION in
   invite)
     order=kubernetes/customers/prod/$CUSTOMER.yaml
     [ -e "$order" ] || die "no order for $CUSTOMER in prod"
-    ! grep -qsx '  suspended: true' "$order" "kubernetes/customers/staging/$CUSTOMER.yaml" || die "$CUSTOMER is cancelled, resume first"
+    ! cancelled "$CUSTOMER" || die "$CUSTOMER is cancelled, resume first"
     ADDRESS=$(sed -n 's/^  address: //p' "$order" | tr -d "\"'")
     SERVICES=$(sed -n '/^  services:/,/^  [a-z]/s/^ *- //p' "$order")
     ;;
@@ -84,8 +87,17 @@ list() {
 members() {
   list "/groups/$1/members?max=1000" | jq -r '.[].id'
 }
-group_count() {
-  list "/users/$1/groups" | jq 'length'
+# true if the user belongs to another customer with a running order
+served_elsewhere() {
+  names=$(list "/users/$1/groups" | jq -r '.[].name')
+  [ -n "$names" ] || die "groups of a user not readable"
+  for g in $names; do
+    [ "$g" != "$CUSTOMER" ] && [ -e "kubernetes/customers/prod/$g.yaml" ] || continue
+    ! cancelled "$g" || continue
+    echo true
+    return
+  done
+  echo false
 }
 has_password() {
   list "/users/$1/credentials" | jq 'any(.[]; .type == "password")'
@@ -113,7 +125,16 @@ if [ "$ACTION" = expire ]; then
       expired=$((expired + 1))
     done
   done
-  report "expire: $expired invitations never accepted, users removed"
+  # delete locks the users, the group goes with the synced order
+  gone=0
+  ids=$(list "/users?enabled=false&max=10000" | jq -r '.[] | select(.username | startswith("service-account-") | not) | .id')
+  for id in $ids; do
+    n=$(list "/users/$id/groups" | jq length)
+    [ "$n" = 0 ] || continue
+    api DELETE "/users/$id"
+    gone=$((gone + 1))
+  done
+  report "expire: $expired invitations never accepted, $gone locked users without a customer, both removed"
   exit 0
 fi
 
@@ -126,37 +147,23 @@ if [ -z "$gid" ]; then
 fi
 
 case $ACTION in
-  cancel|resume)
+  cancel|resume|delete)
     enable=true count=0 kept=0
     [ "$ACTION" = resume ] || enable=false
     ids=$(members "$gid")
     for id in $ids; do
-      n=$(group_count "$id")
-      if [ "$n" -gt 1 ]; then
-        kept=$((kept + 1))
-        continue
+      if [ "$enable" = false ]; then
+        other=$(served_elsewhere "$id")
+        if [ "$other" = true ]; then
+          kept=$((kept + 1))
+          continue
+        fi
       fi
       set_enabled "$id" "$enable"
       [ "$enable" = true ] || api POST "/users/$id/logout"
       count=$((count + 1))
     done
     report "$ACTION: $count users of $CUSTOMER, enabled=$enable, $kept unchanged because of other customers"
-    exit 0
-    ;;
-  delete)
-    deleted=0 kept=0
-    ids=$(members "$gid")
-    for id in $ids; do
-      n=$(group_count "$id")
-      if [ "$n" -gt 1 ]; then
-        leave_group "$id"
-        kept=$((kept + 1))
-      else
-        api DELETE "/users/$id"
-        deleted=$((deleted + 1))
-      fi
-    done
-    report "delete: $deleted users of $CUSTOMER removed, $kept kept for other customers"
     exit 0
     ;;
 esac

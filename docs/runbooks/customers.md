@@ -1,6 +1,6 @@
 # Kunden
 
-Bestellungen liegen in `kubernetes/customers/<env>/`, die APIs kommen als Paket aus [platform-api](https://github.com/Tim275/platform-api), im Cluster als Configuration `crossplane-apis`.
+Bestellungen liegen in `kubernetes/customers/<env>/`, eine Datei je Kunde ohne gemeinsame Liste (so kommen sich zwei Bestellungen nicht in die Quere), die APIs kommen als Paket aus [platform-api](https://github.com/Tim275/platform-api), im Cluster als Configuration `crossplane-apis`.
 
 ```bash
 kubectl get configuration,configurationrevision,functions
@@ -22,8 +22,9 @@ GitHub → Actions → `customer` → Run workflow: Aktion, Kundennummer (`k100`
 - `remove-user`: nimmt eine Person heraus, etwa bei falscher Adresse oder wenn jemand die Firma verlässt.
 - `cancel`: `spec.suspended: true` und `suspended-at` in der Bestellung. App, Routen, Client, DNS und Check verschwinden, Namespace, Datenbank, Schlüssel und Gruppe bleiben, Nutzer werden gesperrt.
 - `resume`: macht `cancel` rückgängig, Nutzer werden entsperrt, die Daten sind wieder da.
-- `delete`: wartet auf deine Freigabe (GitHub-Environment `customer-delete`, „Review deployments“ im Lauf), entfernt dann die Bestellung. Datenbank, Rolle, Schlüssel in OpenBao, Gruppe, Nutzer und DNS-Eintrag werden gelöscht.
+- `delete`: wartet auf deine Freigabe (GitHub-Environment `customer-delete`, „Review deployments“ im Lauf), öffnet dann die PRs und sperrt die Nutzer. Nach Merge und Sync mit „Prune“ verschwinden Datenbank, Rolle, Schlüssel in OpenBao, Gruppe und DNS-Eintrag, die gesperrten Nutzer beim nächsten Lauf von `customer-purge`. Lehnst du den prod-PR ab, entsperrt `resume` die Nutzer wieder; staging holst du mit `create` und denselben Angaben zurück.
 - `customer-purge` läuft täglich (Cron 04:30 UTC, GitHub startet ihn oft Stunden später) und löscht Kunden, die seit 30 Tagen gekündigt sind. Seine PRs mergen sich selbst, sobald die Checks durch sind.
+- Jede Aktion lässt sich wiederholen: Was in einer Umgebung schon stimmt, wird übersprungen, ein offener PR desselben Kunden wird durch den neuen ersetzt.
 - Je Umgebung ein PR, geöffnet von der GitHub-App `crossplane-automatic`. staging merged sich selbst, prod von Hand. Danach die App `customers` in Argo CD syncen, nach `delete` und nach `customer-purge` mit „Prune“, sonst bleiben App und Datenbank stehen.
 - Das Repo ist öffentlich. In eine Bestellung gehören nur Kundennummer, Host-Name und Dienste, keine echte E-Mail-Adresse und kein Klarname. Für echte Kunden die Bestellungen vorher in ein privates Repo legen, im öffentlichen Verlauf bleibt sonst alles sichtbar.
 
@@ -34,7 +35,7 @@ Mit einer E-Mail-Adresse legt der Job `access` (läuft auf dem Runner im Cluster
 - Der Job wartet bis zu 30 Minuten, bis `https://<adresse>-<dienst>.<domain>/healthz` antwortet. Ist prod bis dahin nicht gemergt und gesynct, den Workflow mit `invite` erneut starten. `invite` braucht nur Kundennummer und E-Mail, Adresse und Dienste liest es aus der Bestellung.
 - `invite` für jemanden, der noch nie angemeldet war: neues Konto, neue Mail, der alte Link gilt nicht mehr. Hat die Person schon ein Konto bei einem anderen Kunden, kommt nur die Gruppe dazu, ohne Mail. Ist sie schon Nutzer dieses Kunden, bekommt sie eine Mail für neues Passwort und TOTP (Handy verloren).
 - Wer nach 72 Stunden kein Passwort gesetzt hat, wird vom nächsten Lauf von `customer-purge` gelöscht. Sonst könnte der Besitzer einer falsch getippten Adresse noch später über „Passwort vergessen“ hinein.
-- `cancel` sperrt die Nutzer und meldet sie ab, `resume` entsperrt sie, `delete` und `remove-user` löschen sie. Gehört ein Nutzer noch zu einem anderen Kunden, bleibt sein Konto: `cancel` lässt ihn in Ruhe, `delete` und `remove-user` nehmen ihn nur aus der Gruppe.
+- `cancel` sperrt die Nutzer und meldet sie ab, `resume` entsperrt sie, `delete` sperrt sie bis zum Löschen, `remove-user` löscht sofort. Gehört ein Nutzer noch zu einem anderen aktiven Kunden, bleibt sein Konto offen und verliert nur die Gruppe.
 - Ein offenes Browserfenster kann bis zu 5 Minuten weiterlaufen (`accessTokenLifespan`).
 - Kommt die Mail nicht an, steht der Grund bei Resend unter „Emails“ (`bounced`, `suppressed`). Falsche Adresse: `remove-user`, dann `invite` mit der richtigen.
 - Die Adresse steht nur in der Workflow-Eingabe und in Keycloak, nicht im Repo.

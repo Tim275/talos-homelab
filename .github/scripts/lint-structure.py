@@ -2,7 +2,7 @@
 """Lint the repository layout.
 
 Checks:
-- every ApplicationSet row points at an existing kustomization or at rendered/<environment>
+- every ApplicationSet row points at an existing kustomization, at rendered/<environment> or at a folder in PLAIN_FOLDERS
 - a component with rendered manifests is deployed from them in every environment
 - the Application name is the folder name, sub-components are named parent-child
 - every component (a folder owning base/ or overlays/) is claimed by a row, by at most one per environment,
@@ -44,6 +44,7 @@ PROD_ONLY = {
     "elasticsearch": "node names",
 }
 STAGING_ONLY = {"local-path": "block storage instead of rook-ceph"}
+PLAIN_FOLDERS = {"customers": "one file per order, a shared list would make parallel orders conflict"}
 SKIP_DIRS = {"charts", "rendered"}
 HOMELAB = "https://github.com/Tim275/talos-homelab"
 FOLLOW_MAIN = {"tenants"}
@@ -217,7 +218,7 @@ def main(path: str) -> int:
         failed += 1
 
     comps = components(root)
-    claimed, starts, row_namespace = {}, [], {}
+    claimed, starts, row_namespace, orders = {}, [], {}, set()
     deployed, parked_names = {env: set() for env in ENVIRONMENTS}, set()
     for f, env, e, is_parked in rows(root):
         f = f.relative_to(repo)
@@ -231,6 +232,14 @@ def main(path: str) -> int:
             deployed[env].add(name)
         if target.parent.name in ("overlays", "rendered") and target.name != env:
             err(f, f"{name}: a {env} row deploys {p}")
+        if name in PLAIN_FOLDERS:
+            if not (target / ".gitkeep").is_file():
+                err(f, f"{name}: {p}/.gitkeep missing, the folder has to outlive its last file")
+            for o in sorted(target.glob("*.yaml")):
+                orders.add(o.resolve())
+                if [(d.get("kind"), (d.get("metadata") or {}).get("name")) for d in load(o)] != [("Customer", o.stem)]:
+                    err(o.relative_to(repo), f"expected one Customer named {o.stem}")
+            continue
         starts.append(target)
         if target.parent.name == "rendered":
             if not (target / "manifests.yaml").is_file():
@@ -268,7 +277,7 @@ def main(path: str) -> int:
     for f in sorted(root.rglob("*")):
         if not f.is_file() or skip(f.relative_to(root)) or f.name in (".gitattributes", "README.md"):
             continue
-        if f.suffix in (".yaml", ".yml", ".json", ".toml", ".alloy", ".tftpl") and f.resolve() not in seen:
+        if f.suffix in (".yaml", ".yml", ".json", ".toml", ".alloy", ".tftpl") and f.resolve() not in seen | orders:
             err(f.relative_to(repo), "not referenced by any kustomization")
 
     for k in sorted([*root.rglob("kustomization.yaml"), *(root / "argocd" / "projects").glob("*.yaml"), *(root / "argocd" / "applicationsets").glob("*/*.yaml"), *(root / "argocd" / "clusters").glob("*/*.yaml")]):

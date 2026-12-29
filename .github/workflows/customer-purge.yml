@@ -14,7 +14,7 @@ concurrency:
   queue: max
 
 jobs:
-  expire-invitations:
+  users:
     runs-on: tofu
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -44,9 +44,9 @@ jobs:
           cutoff=$(date -u -d "30 days ago" +%Y-%m-%d)
           resuming=$(gh pr list --limit 500 --json headRefName --jq '.[].headRefName | select(startswith("customer/resume-"))')
           list=$(for f in kubernetes/customers/prod/*.yaml; do
+            [ -e "$f" ] || continue
             c=$(basename "$f" .yaml)
             staging=kubernetes/customers/staging/$c.yaml
-            [ "$c" != kustomization ] || continue
             at=$(yq '.metadata.annotations."customers.tim275.github.io/suspended-at" // ""' "$f")
             [ -n "$at" ] && [ "$(yq '.spec.suspended // false' "$f")" = true ] && [ ! "$at" \> "$cutoff" ] || continue
             [ ! -e "$staging" ] || [ "$(yq '.spec.suspended // false' "$staging")" = true ] || continue
@@ -56,27 +56,8 @@ jobs:
           echo "customers=$list" >> "$GITHUB_OUTPUT"
           echo "due for deletion (cancelled on or before $cutoff): $list" | tee -a "$GITHUB_STEP_SUMMARY"
 
-  access:
-    needs: due
-    if: needs.due.outputs.customers != '[]'
-    runs-on: tofu
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        customer: ${{ fromJSON(needs.due.outputs.customers) }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: main
-          persist-credentials: false
-      - run: .github/scripts/customer-access.sh
-        env:
-          ACTION: delete
-          CUSTOMER: ${{ matrix.customer }}
-
   order:
-    needs: [due, access]
+    needs: due
     if: needs.due.outputs.customers != '[]'
     runs-on: ubuntu-latest
     strategy:
