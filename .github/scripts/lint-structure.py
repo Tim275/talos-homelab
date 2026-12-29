@@ -235,8 +235,12 @@ def main(path: str) -> int:
         if name in PLAIN_FOLDERS:
             if not (target / ".gitkeep").is_file():
                 err(f, f"{name}: {p}/.gitkeep missing, the folder has to outlive its last file")
+            addresses = {}
             for o in sorted(target.glob("*.yaml")):
                 orders.add(o.resolve())
+                address = str((next(iter(load(o)), None) or {}).get("spec", {}).get("address"))
+                if addresses.setdefault(address, o.stem) != o.stem:
+                    err(o.relative_to(repo), f"address {address} is already used by {addresses[address]}")
                 if [(d.get("kind"), (d.get("metadata") or {}).get("name")) for d in load(o)] != [("Customer", o.stem)]:
                     err(o.relative_to(repo), f"expected one Customer named {o.stem}")
             continue
