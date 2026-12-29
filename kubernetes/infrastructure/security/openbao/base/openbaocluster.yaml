@@ -35,6 +35,18 @@ spec:
         podSelector:
           matchLabels:
             gateway.envoyproxy.io/owning-gateway-name: envoy-gateway
+    egressRules:
+      - to:
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: elastic-system
+            podSelector:
+              matchLabels:
+                app.kubernetes.io/name: vector
+                app.kubernetes.io/component: aggregator
+        ports:
+          - protocol: UDP
+            port: 5141
   observability:
     metrics:
       enabled: true
@@ -56,6 +68,14 @@ spec:
       description: Audit-Log nach stdout, Loki sammelt es
       fileOptions:
         filePath: stdout
+    - type: socket
+      path: archive
+      description: Kopie ins WORM-Archiv, per UDP an Vector
+      options:
+        address: vector-aggregator.elastic-system.svc.cluster.local:5141
+        socket_type: udp
+        # unseal must not wait for vector
+        skip_test: "true"
   configuration:
     ui: true
     logLevel: info
