@@ -456,6 +456,11 @@ def main(path: str) -> int:
         if len(set(pins.values())) > 1:
             err("mise.toml", f"{tool} differs: " + ", ".join(f"{v} in {f}" for f, v in pins.items()))
 
+    es = root / "platform" / "observability" / "elasticsearch"
+    for f in root.rglob("*"):
+        if f.suffix in (".yaml", ".toml") and es not in f.parents and "rendered" not in f.parts and "-es-elastic-user" in f.read_text():
+            err(f.relative_to(repo), "elastic superuser outside the elasticsearch component, use a file realm user")
+
     failed += len(global_errors)
     print(f"\nSummary: {len(comps)} components, {len(starts)} rows, {failed} failed")
     return 1 if failed else 0
