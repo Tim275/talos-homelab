@@ -49,6 +49,16 @@ discovery.relabel "pod_logs" {
 		replacement   = "/var/log/pods/*$1/*.log"
 		target_label  = "__path__"
 	}
+
+	// static pods: folder uses the config hash, not the UID
+	rule {
+		source_labels = ["__meta_kubernetes_pod_annotationpresent_kubernetes_io_config_hash", "__meta_kubernetes_pod_annotation_kubernetes_io_config_hash", "__meta_kubernetes_pod_container_name"]
+		separator     = "/"
+		regex         = "true/(.*)"
+		action        = "replace"
+		replacement   = "/var/log/pods/*$1/*.log"
+		target_label  = "__path__"
+	}
 }
 
 // Dateien statt loki.source.kubernetes: die K8s-Log-API liefert beim
@@ -191,6 +201,11 @@ loki.process "talos" {
 			talos_service = "\"talos-service\"",
 			talos_level   = "\"talos-level\"",
 		}
+	}
+
+	stage.drop {
+		source     = "talos_service"
+		expression = "^auditd$"
 	}
 
 	stage.static_labels {
