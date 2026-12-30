@@ -72,9 +72,11 @@ spec:
             value: ${env:K8S_POD_NAME}
             action: upsert
 
-      k8sattributes:
+      k8s_attributes:
         auth_type: "serviceAccount"
         passthrough: false
+        filter:
+          node_from_env_var: K8S_NODE_NAME
         extract:
           metadata:
             - k8s.namespace.name
@@ -124,7 +126,7 @@ spec:
 
 
     exporters:
-      otlp/gateway:
+      otlp_grpc/gateway:
         endpoint: otel-gateway-collector.opentelemetry:4317
         tls:
           insecure: true
@@ -136,7 +138,7 @@ spec:
           initial_interval: 1s
           max_interval: 30s
 
-      otlphttp/loki:
+      otlp_http/loki:
         endpoint: http://loki-gateway.monitoring:80/otlp
         headers:
           X-Scope-OrgID: talos-homelab
@@ -151,7 +153,7 @@ spec:
           max_interval: 30s
 
       # one exporter per prometheus replica
-      prometheusremotewrite:
+      prometheus_remote_write:
         endpoint: http://prometheus-kube-prometheus-stack-prometheus-0.prometheus-operated.monitoring.svc:9090/api/v1/write
         headers:
           X-Scope-OrgID: talos-homelab
@@ -171,7 +173,7 @@ spec:
 
 
     connectors:
-      spanmetrics:
+      span_metrics:
         histogram:
           explicit:
             buckets: [10ms, 50ms, 100ms, 250ms, 500ms, 1s, 2s, 5s]
@@ -205,33 +207,33 @@ spec:
           processors:
             - memory_limiter
             - filter/healthchecks
-            - k8sattributes
+            - k8s_attributes
             - resource
             - attributes/redact
             - batch
           exporters:
-            - otlp/gateway
-            - spanmetrics
+            - otlp_grpc/gateway
+            - span_metrics
 
         metrics/spanmetrics:
-          receivers: [spanmetrics]
-          exporters: [prometheusremotewrite]
+          receivers: [span_metrics]
+          exporters: [prometheus_remote_write]
 
         logs:
           receivers: [otlp]
-          processors: [memory_limiter, k8sattributes, resource, batch]
-          exporters: [otlphttp/loki]
+          processors: [memory_limiter, k8s_attributes, resource, batch]
+          exporters: [otlp_http/loki]
 
         metrics:
           receivers:
             - otlp
           processors:
             - memory_limiter
-            - k8sattributes
+            - k8s_attributes
             - resource
             - batch
           exporters:
-            - prometheusremotewrite
+            - prometheus_remote_write
 
       telemetry:
         metrics:
