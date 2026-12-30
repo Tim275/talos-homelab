@@ -38,7 +38,7 @@ jobs:
 
       - name: Install kubeconform
         run: |
-          VERSION="0.7.0"
+          VERSION="0.8.0"
           curl -sLO "https://github.com/yannh/kubeconform/releases/download/v${VERSION}/kubeconform-linux-amd64.tar.gz"
           tar xzf "kubeconform-linux-amd64.tar.gz" kubeconform
           sudo mv kubeconform /usr/local/bin/
@@ -50,13 +50,16 @@ jobs:
           key: kubeconform-${{ github.run_id }}
           restore-keys: kubeconform-
 
-      - name: Validate kustomize builds + manifest schemas
+      - name: Install python deps
+        run: pip install pyyaml
+
+      - name: Validate kustomize builds
         run: |
           set +e
           FAILED=0
           PASSED=0
           FAILED_DIRS=()
-          mkdir -p /tmp/kubeconform-cache
+          mkdir -p /tmp/render
 
           while IFS= read -r kfile; do
             DIR=$(dirname "$kfile")
@@ -81,21 +84,9 @@ jobs:
               continue
             fi
 
-            CONFORM=$(echo "$OUTPUT" | kubeconform \
-              -ignore-missing-schemas \
-              -schema-location default \
-              -cache /tmp/kubeconform-cache \
-              -summary 2>&1)
-            if [ $? -ne 0 ]; then
-              FAILED=$((FAILED+1))
-              FAILED_DIRS+=("$DIR (schema)")
-              echo "::error file=$kfile::kubeconform schema validation failed in $DIR"
-              echo "::group::Schema error in $DIR"
-              echo "$CONFORM"
-              echo "::endgroup::"
-            else
-              PASSED=$((PASSED+1))
-            fi
+            PASSED=$((PASSED+1))
+            # base is incomplete on its own, checked through the overlays
+            case "$DIR" in */base|*/base/*) ;; *) echo "$OUTPUT" > "/tmp/render/${DIR//\//_}.yaml" ;; esac
           done < <(find kubernetes -name kustomization.yaml -not -path "*/charts/*")
 
           echo "Total: $((PASSED + FAILED)), Passed: $PASSED, Failed: $FAILED"
@@ -106,8 +97,20 @@ jobs:
             exit 1
           fi
 
-      - name: Install python deps
-        run: pip install pyyaml
+      - name: Validate manifest schemas
+        run: |
+          mkdir -p /tmp/kubeconform-cache
+          python3 .github/scripts/crd-schemas.py /tmp/render /tmp/schemas
+          # retry schema downloads
+          for attempt in 1 2 3; do
+            kubeconform -strict -summary -ignore-missing-schemas -skip CustomResourceDefinition \
+              -schema-location '/tmp/schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+              -schema-location default \
+              -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+              -cache /tmp/kubeconform-cache /tmp/render && exit 0
+            sleep $((attempt * 10))
+          done
+          exit 1
 
       - name: Render diff against the base branch
         if: github.event_name == 'pull_request'
