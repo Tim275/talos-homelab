@@ -12,11 +12,15 @@ resource "proxmox_virtual_environment_firewall_ipset" "management" {
   name = "management"
 
   cidr {
-    name = "192.168.0.96/28"
+    name = "192.168.0.169"
   }
+}
+
+resource "proxmox_virtual_environment_firewall_ipset" "kubernetes" {
+  name = "kubernetes"
 
   cidr {
-    name = "192.168.0.169"
+    name = "192.168.0.96/28"
   }
 }
 
@@ -67,6 +71,15 @@ resource "proxmox_virtual_environment_firewall_rules" "cluster" {
     dport   = "80,443"
     source  = "+dc/${proxmox_virtual_environment_firewall_ipset.management.name}"
     comment = "nginx vor der WebGUI"
+  }
+
+  rule {
+    type    = "in"
+    action  = "ACCEPT"
+    proto   = "tcp"
+    dport   = "8006"
+    source  = "+dc/${proxmox_virtual_environment_firewall_ipset.kubernetes.name}"
+    comment = "API: pve-exporter, CI-Runner"
   }
 
   rule {
