@@ -9,6 +9,7 @@ Die Config liegt als `alertmanager.config` in den Helm-Values, nicht als eigenes
 Sie wird hier rausgeschnitten und amtool vorgeworfen.
 """
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,8 @@ import yaml
 
 VALUES_GLOB = "**/alertmanager*.yaml"
 ROUTES = Path(".github/tests/alertmanager/routes.yaml")
+MAX_REPEAT_HOURS = 168
+UNIT_HOURS = {"ms": 1 / 3.6e6, "s": 1 / 3600, "m": 1 / 60, "h": 1, "d": 24, "w": 168, "y": 8760}
 
 def link_cases(path: Path) -> list[tuple[str, str]]:
     domain = "staging.timourhomelab.org" if "/overlays/staging/" in str(path) else "timourhomelab.org"
@@ -170,6 +173,28 @@ def check_routes(path: Path, cfg_file: str) -> bool:
     return ok
 
 
+def hours(duration: str) -> float:
+    return sum(int(n) * UNIT_HOURS[unit] for n, unit in re.findall(r"(\d+)(ms|[smhdwy])", duration))
+
+
+def check_repeat(path: Path, cfg: dict) -> bool:
+    """Ein feuernder Alarm muss sich spaetestens nach MAX_REPEAT_HOURS wieder melden."""
+    ok = True
+
+    def walk(route: dict, receiver: str, repeat: str):
+        nonlocal ok
+        receiver = route.get("receiver", receiver)
+        repeat = route.get("repeat_interval", repeat)
+        if receiver != "null" and hours(repeat) > MAX_REPEAT_HOURS:
+            ok = False
+            print(f"FAIL {path}: Route {route.get('matchers', 'root')} -> {receiver} erinnert erst nach {repeat}, erlaubt sind {MAX_REPEAT_HOURS}h")
+        for child in route.get("routes", []):
+            walk(child, receiver, repeat)
+
+    walk(cfg["route"], "", "4h")
+    return ok
+
+
 def main() -> int:
     tree = Path(sys.argv[1] if len(sys.argv) > 1 else "kubernetes")
     configs = extract_configs(tree)
@@ -190,6 +215,8 @@ def main() -> int:
         routes_ok = result.returncode != 0 or check_routes(path, tmp_path)
         Path(tmp_path).unlink(missing_ok=True)
         if not routes_ok:
+            failed = True
+        if not check_repeat(path, cfg):
             failed = True
         if result.returncode != 0:
             failed = True
