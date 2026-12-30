@@ -61,6 +61,18 @@ spec:
             description: "Link is up but negotiated below 1 Gbit/s. Image pulls and Ceph replication stall."
             action: "SSH host; 'ethtool -r {{ $labels.device }}' renegotiates; then check cable and switch port."
 
+        - alert: ProxmoxGuestNotStarted
+          expr: max by (id) (pve_onboot_status) == 1 and on (id) (max by (id) (pve_up) == 0)
+          for: 15m
+          labels:
+            severity: warning
+            component: hypervisor
+          annotations:
+            dashboard_url: "/d/proxmox-cluster"
+            summary: "{{ $labels.id }} should start on boot but is stopped"
+            description: "Proxmox skips the autostart when the cluster loses quorum during boot. lxc/1061 is the runner for restore and tofu."
+            action: "SSH host; 'pct start <id>' or 'qm start <id>'; 'journalctl -b | grep startall' shows why."
+
         - alert: ProxmoxZfsPoolCritical
           expr: node_zfs_zpool_state{job="proxmox-host-node",state=~"faulted|unavail|suspended|removed"} == 1
           for: 5m
