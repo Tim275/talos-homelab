@@ -67,4 +67,24 @@ tests:
               summary: "Kein erfolgreicher OpenBao-Snapshot seit über 26 h"
               description: "Der Snapshot läuft täglich um 01:30. Fehlt die Metrik, wird der Operator nicht gescrapt."
               action: "kubectl -n openbao get openbaocluster openbao -o jsonpath='{.status.backup}'; kubectl -n openbao get jobs"
+
+  - interval: 1m
+    input_series:
+      - series: 'openbao_restore_test_last_success_timestamp_seconds{exported_namespace="openbao",name="openbao"}'
+        values: '3600x60 _x1800'
+    alert_rule_test:
+      - eval_time: 20h
+        alertname: OpenBaoRestoreTestFailing
+        exp_alerts: []
+      - eval_time: 28h
+        alertname: OpenBaoRestoreTestFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: backup
+            exp_annotations:
+              dashboard_url: "/d/openbao-metrics"
+              summary: "Rückspiel-Probe des OpenBao-Snapshots gescheitert oder seit über 26 h ohne Erfolg"
+              description: "Der Operator spielt den letzten Snapshot täglich um 03:00 in einen leeren Test-Tresor zurück."
+              action: "kubectl -n openbao get openbaocluster openbao -o jsonpath='{.status.backup.restoreTest}'; kubectl -n openbao get openbaorestore"
 #
