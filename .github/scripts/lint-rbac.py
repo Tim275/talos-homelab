@@ -29,7 +29,7 @@ ALLOWED = {
     "external-secrets/external-secrets-cert-controller": "chart default, keeps the webhook certificate",
     "gateway/envoy-gateway": "TLS and OIDC secrets referenced by routes",
     "kafka/strimzi-cluster-operator": "user and cluster certificates",
-    "kube-system/cilium-operator": "chart default, TLS secrets for gateway and ingress",
+    "kube-system/cilium-operator": "chart default tls.secretSync, unused here, goes with the next cilium change",
     "monitoring/kube-prometheus-stack-operator": "writes the configuration secrets of prometheus and alertmanager",
     "redis-operator-system/redis-operator": "passwords of every redis instance",
     "reloader/reloader-reloader": "watches secrets to restart their workloads",
@@ -64,18 +64,21 @@ def reads_secrets(rules) -> bool:
 def main() -> int:
     roles, bindings = {}, []
     for doc in docs(Path(sys.argv[1])):
-        (roles.__setitem__(doc["metadata"]["name"], doc) if doc["kind"] == "ClusterRole" else bindings.append(doc))
+        # one name per overlay: keep them all, the widest one counts
+        (roles.setdefault(doc["metadata"]["name"], []).append(doc) if doc["kind"] == "ClusterRole" else bindings.append(doc))
+    every = [role for same in roles.values() for role in same]
 
     def rules(name):
-        role = roles.get(name)
-        if role is None:
+        if name not in roles:
             return None
-        out = list(role.get("rules") or [])
-        for sel in (role.get("aggregationRule") or {}).get("clusterRoleSelectors") or []:
-            want = (sel.get("matchLabels") or {}).items()
-            for other in roles.values():
-                if want and want <= (other["metadata"].get("labels") or {}).items():
-                    out += other.get("rules") or []
+        out = []
+        for role in roles[name]:
+            out += role.get("rules") or []
+            for sel in (role.get("aggregationRule") or {}).get("clusterRoleSelectors") or []:
+                want = (sel.get("matchLabels") or {}).items()
+                for other in every:
+                    if want and want <= (other["metadata"].get("labels") or {}).items():
+                        out += other.get("rules") or []
         return out
 
     found = {}
