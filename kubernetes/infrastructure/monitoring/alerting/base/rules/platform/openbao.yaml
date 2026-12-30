@@ -93,3 +93,20 @@ spec:
             summary: "OpenBao-Zertifikat ({{ $labels.type }}) läuft in {{ $value | humanizeDuration }} ab"
             description: "Der Operator erneuert alle 30 Tage. Läuft es trotzdem ab, ist die Erneuerung hängen geblieben."
             action: "kubectl -n openbao describe openbaocluster openbao | grep -A4 TLSReady"
+
+        - alert: ExternalSecretSyncFailing
+          expr: |
+            count(
+              externalsecret_status_condition{condition="Ready",status="False"} == 1
+              or pushsecret_status_condition{condition="Ready",status="False"} == 1
+              or clustersecretstore_status_condition{condition="Ready",status="False"} == 1
+            ) > 0
+          for: 30m
+          labels:
+            severity: warning
+            component: platform
+          annotations:
+            dashboard_url: "/d/openbao-metrics"
+            summary: "{{ $value }} Secrets werden nicht mehr mit OpenBao abgeglichen"
+            description: "Vorhandene Secrets bleiben, neue Werte kommen nicht an."
+            action: "kubectl get es,pushsecret,clustersecretstore -A | grep -v True"
