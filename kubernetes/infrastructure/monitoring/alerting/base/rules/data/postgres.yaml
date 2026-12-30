@@ -25,6 +25,18 @@ spec:
             description: "PostgreSQL primary not serving traffic for >2min."
             action: "kubectl cnpg status {{ $labels.cluster }} -n {{ $labels.namespace }}; check pods; 'kubectl cnpg promote' a healthy replica if the primary is lost."
 
+        - alert: CNPGWALArchiveStuck
+          expr: cnpg_pg_stat_archiver_last_failed_time{namespace!="dr-verify"} > cnpg_pg_stat_archiver_last_archived_time
+          for: 30m
+          labels:
+            severity: warning
+            component: cnpg
+          annotations:
+            dashboard_url: "/d/cnpg-postgres?var-namespace={{ $labels.namespace }}"
+            summary: "WAL-Archivierung von {{ $labels.pod }} steht"
+            description: "Seit dem letzten Fehler kam kein WAL mehr im Backup-Speicher an. Wiederherstellung nur bis dahin, die Platte laeuft voll."
+            action: "kubectl -n {{ $labels.namespace }} logs {{ $labels.pod }} -c plugin-barman-cloud --tail=50; S3-Endpunkt erreichbar?"
+
         # Source: cnpg_backup_stopped_at_timestamp_seconds (kube-state-metrics custom-resource-
         - alert: CNPGBackupStale
           expr: |

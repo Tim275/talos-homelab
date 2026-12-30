@@ -59,3 +59,18 @@ tests:
         alertname: CNPGClusterHAWarning
         exp_alerts: []
 #
+  # WAL-Archiv: a haengt, b hat sich erholt
+  - interval: 1m
+    input_series:
+      - series: 'cnpg_pg_stat_archiver_last_failed_time{namespace="postgres",pod="a"}'
+        values: '0x10 600x60'
+      - series: 'cnpg_pg_stat_archiver_last_archived_time{namespace="postgres",pod="a"}'
+        values: '300x70'
+      - series: 'cnpg_pg_stat_archiver_last_failed_time{namespace="postgres",pod="b"}'
+        values: '0x10 600x60'
+      - series: 'cnpg_pg_stat_archiver_last_archived_time{namespace="postgres",pod="b"}'
+        values: '300x20 1260x50'
+    promql_expr_test:
+      - expr: count by (pod) (ALERTS{alertname="CNPGWALArchiveStuck",alertstate="firing"})
+        eval_time: 50m
+        exp_samples: [{labels: '{pod="a"}', value: 1}]
