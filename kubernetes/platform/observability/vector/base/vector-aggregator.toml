@@ -23,12 +23,6 @@ type = "vector"
 address = "0.0.0.0:6000"
 version = "2"
 
-# Proxmox syslog input
-[sources.proxmox_syslog]
-type = "syslog"
-address = "0.0.0.0:5140"
-mode = "udp"
-
 # Direct Talos etcd logs from control plane - DISABLED (talosctl not available in container)
 # [sources.talos_etcd_logs]
 # type = "exec"
@@ -42,32 +36,6 @@ mode = "udp"
 # mode = "scheduled"
 # command = ["talosctl", "-n", "192.168.68.103", "logs", "kubelet", "--tail"]
 # scheduled.exec_interval_secs = 30
-
-# Process Proxmox logs and add metadata
-[transforms.process_proxmox_logs]
-type = "remap"
-inputs = ["proxmox_syslog"]
-source = '''
-.source = "proxmox"
-.cluster = get_env_var!("CLUSTER_NAME")
-.datacenter = "homelab"
-.node_type = "hypervisor"
-
-# ELASTIC BEST PRACTICE: Namespace differentiation by hostname
-# Extract hostname from syslog metadata to differentiate hosts
-.proxmox_hostname = if exists(.hostname) {
-  downcase(string!(.hostname))
-} else if contains(string!(.message), "nipogi") {
-  "nipogi"
-} else if contains(string!(.message), "minisforum") {
-  "minisforum"
-} else {
-  "unknown"
-}
-
-# Set namespace for data stream routing (Elastic Standard)
-.namespace_suffix = .proxmox_hostname
-'''
 
 # Process Talos system logs from direct talosctl access - DISABLED (talosctl not available in container)
 # [transforms.process_talos_system_logs]
@@ -111,7 +79,7 @@ source = '''
 # Parse and enrich all logs - SERVICE-BASED
 [transforms.enrich_logs]
 type = "remap"
-inputs = ["vector_agents", "process_proxmox_logs"]
+inputs = ["vector_agents"]
 source = '''
 # Set default namespace_suffix if not already set
 if !exists(.namespace_suffix) {
@@ -304,7 +272,7 @@ if exists(.error) {
 }
 
 # Loki labels template {{ kubernetes.pod_name }} + {{ kubernetes.container_name }} — non-pod
-# events (proxmox/talos syslog, kube-audit) lack these → label-render fails → Loki silently
+# events (kube-audit) lack these → label-render fails → Loki silently
 # DROPS the event (root cause of VectorSinkDroppingEvents). Default so every event ships.
 if !exists(.kubernetes.pod_name) { .kubernetes.pod_name = "none" }
 if !exists(.kubernetes.container_name) { .kubernetes.container_name = "none" }
