@@ -115,6 +115,52 @@ def exprs(*subs):
     return fn
 
 
+def no_cluster(d):  # one cluster, exporters like trivy or ceph set no cluster label
+    def walk(o):
+        if isinstance(o, dict):
+            return {k: walk(v) for k, v in o.items()}
+        if isinstance(o, list):
+            return [walk(v) for v in o]
+        return re.sub(r"""\bcluster\s*=~?\s*(['"])\$cluster\1\s*,?\s*""", "", o) if isinstance(o, str) else o
+
+    d = walk(d)
+    d["templating"]["list"] = [v for v in d["templating"]["list"] if v["name"] != "cluster"]
+    assert not re.search(r"\$\{?cluster\b", json.dumps(d)), "cluster variable still used"
+    return d
+
+
+def drop_title(title):
+    def fn(d):
+        d["panels"] = [p for p in d["panels"] if p.get("title") != title]
+        return d
+    return fn
+
+
+def classic_histograms(d):  # no native histograms scraped
+    for v in d["templating"]["list"]:
+        if v["name"] == "latency_metrics":
+            for o in v.get("options", []):
+                o["selected"] = o["value"] == "1"
+            v["current"] = {"selected": True, "text": "classic", "value": "1"}
+    return d
+
+
+def executed_rate(d):  # tempo exports only the counter
+    for p in each_panel(panels(d)):
+        if p.get("title") == "Requests Executed":
+            expr = 'sum(rate(tempo_querier_worker_request_executed_total{cluster=~"$cluster", job="tempo-mono"}[$__rate_interval]))'
+            p["targets"] = [dict(p["targets"][0], expr=expr, legendFormat="requests")]
+            p["fieldConfig"]["defaults"]["unit"] = "reqps"
+    return d
+
+
+def kafka_variables(d):  # consumer group series exist only once a group commits
+    for v in d["templating"]["list"]:
+        if v["name"] in ("job", "instance"):
+            v["query"] = v["query"].replace("kafka_consumergroup_current_offset", "kafka_topic_partitions")
+    return d
+
+
 def argocd(d):
     d = datasources("${datasource}")(d)
     for p in each_panel(d["panels"]):
@@ -154,6 +200,7 @@ def loki(d):
         p["targets"] = [t for t in p.get("targets", []) if "promtail" not in json.dumps(t)]
     d = exprs((r"kube_pod_container_resource_(limits|requests)_memory_bytes\{", r'kube_pod_container_resource_\1{resource="memory",'),
               (r"kube_pod_container_resource_(limits|requests)_cpu_cores\{", r'kube_pod_container_resource_\1{resource="cpu",'))(d)
+    d = exprs((r'\{app="loki"\}', '{service="loki"}'))(d)
     d["title"] = "Loki stack monitoring"
     return d
 
@@ -175,19 +222,26 @@ def otel(d):
 
 CILIUM = drop(r'family="ipv6"|_ec2_|ipam_interface')
 TEMPO_MONO = exprs((r'job=~?"\(?\$namespace\)?/[^"]*"', 'job="tempo-mono"'), (r'job=~"\.\*/distributor"', 'job="tempo-mono"'))  # one process, one job
+LIVE_STORE = exprs((r'container="live-store"', 'job="tempo-mono"'), (r'pod=~"live-store-zone[^"]*"', 'job="tempo-mono"'))
 FIXES = {
     "data/cnpg-postgres": [cnpg],
+    "data/kafka-exporter": [kafka_variables],
     "gitops/argocd-overview": [argocd],
-    "network/cilium-agent": [CILIUM],
+    "network/cilium-agent": [CILIUM, drop(r'scope="(Pod|Service|Endpoint|Namespace)"|kvstore|bpf_syscall|services_events'), drop_title("kvstore")],
     "network/cilium-operator": [CILIUM],
-    "network/hubble": [CILIUM],
+    "network/hubble": [CILIUM, drop(r"by \(pod, (source|destination)\)|by \(query, qtypes\)")],  # labels not exported
     "network/envoy-gateway-global": [datasources("$datasource")],
     "observability/loki-stack": [loki],
     "observability/otel-collector": [otel],
-    "observability/tempo-operational": [drop(r"cortex-gw|tempo_vulture|promtail_custom|gauge_memberlist"), datasources("$ds", "$logsds"), TEMPO_MONO],
-    "observability/tempo-reads": [drop_rows(r"^Gateway|cortex-gw"), drop(r"tempo_ingest_|external_endpoint"), TEMPO_MONO],
+    "observability/prometheus": [no_cluster],
+    "observability/tempo-operational": [drop(r"cortex-gw|tempo_vulture|promtail_custom|gauge_memberlist|tempo_memcache_|tempo_memberlist_"), drop_empty_rows,
+                                        datasources("$ds", "$logsds"), TEMPO_MONO, LIVE_STORE, no_cluster, classic_histograms],
+    "observability/tempo-reads": [drop_rows(r"^Gateway|cortex-gw"), drop(r"tempo_ingest_|external_endpoint|tempo_memcache_"), executed_rate, TEMPO_MONO, LIVE_STORE],
     "observability/tempo-writes": [drop_rows(r"^Gateway|^Kafka|cortex-gw"), drop(r"envoy_cluster_"), TEMPO_MONO],
-    "security/trivy-operator": [drop(r"trivy_vulnerability_id|configaudit|rbacassessment|exposedsecret|infraassessment|trivy_cluster"), drop_empty_rows],
+    "security/trivy-operator": [drop(r"trivy_vulnerability_id|configaudit|rbacassessment|exposedsecret|infraassessment|trivy_cluster"), drop_empty_rows, no_cluster],
+    "storage/ceph-osd": [drop(r"ceph_disk_occupation"), drop_empty_rows, no_cluster],  # ceph reports dm devices, node-exporter the disks
+    "storage/ceph-osds-overview": [no_cluster],
+    "storage/ceph-pool-overview": [no_cluster],
 }
 
 
