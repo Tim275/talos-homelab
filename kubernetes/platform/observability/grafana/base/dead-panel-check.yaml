@@ -5,13 +5,18 @@ metadata:
   namespace: grafana
 data:
   check.py: |
-    import base64, json, os, re, sys, urllib.request
+    import base64, itertools, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 
     PROM = os.environ.get("PROM", "http://kube-prometheus-stack-prometheus.monitoring.svc:9090/api/v1")
     GRAFANA = os.environ.get("GRAFANA", "http://grafana-service.grafana.svc:3000")
     AUTH = "Basic " + base64.b64encode(f"{os.environ['GF_SECURITY_ADMIN_USER']}:{os.environ['GF_SECURITY_ADMIN_PASSWORD']}".encode()).decode()
     DATASOURCES = {"prometheus", "loki", "tempo", "jaeger", "alertmanager", "elasticsearch", "grafana", "-- Grafana --", "-- Mixed --", "-- Dashboard --", "__expr__"}
-    DORMANT = json.load(open(os.path.join(os.path.dirname(__file__), "dormant.json")))  # Serie entsteht erst beim Ereignis oder Funktion ungenutzt
+    DORMANT = json.load(open(os.path.join(os.path.dirname(__file__), "dormant.json")))  # "event: ..." darf sich füllen und wieder leeren
+    END = float(os.environ.get("AT") or time.time())
+    START = END - 7 * 86400
+    VAR = re.compile(r"\$\{(\w+)(?::\w+)?\}|\[\[(\w+)(?::\w+)?\]\]|\$(\w+)")
+    MATCHER = re.compile(r"""(=~|!~|!=|=)\s*(["'])((?:\\.|(?!\2)[^\\])*)\2""")
+    BUILTIN = {"__rate_interval": "5m", "__interval": "5m", "__auto": "5m", "__range": "1h", "__range_s": "3600", "__range_ms": "3600000", "__interval_ms": "300000", "__rate_interval_ms": "300000"}
 
 
     def get(url, auth=False):
@@ -20,158 +25,429 @@ data:
             return json.load(r)
 
 
+    def prom(path, **params):
+        """Data of a Prometheus call; None if Prometheus rejects the query."""
+        body = urllib.parse.urlencode(params).encode() if path.startswith("query") else None
+        url = f"{PROM}/{path}" + ("" if body else "?" + urllib.parse.urlencode(params))
+        try:
+            with urllib.request.urlopen(url, body, timeout=60) as r:
+                return json.load(r)["data"]
+        except urllib.error.HTTPError as e:
+            if e.code in (400, 422):
+                return None
+            raise
+
+
+    def fill(expr, values):
+        """values: variable -> (text, is_regex)"""
+        def value(m):
+            name = m.group(1) or m.group(2) or m.group(3)
+            if name in BUILTIN:
+                return BUILTIN[name], False
+            return ("5m", False) if name.startswith("__auto_interval") else values.get(name)
+
+        def plain(text):
+            return VAR.sub(lambda m: value(m)[0] if value(m) else m.group(0), text)
+
+        def matcher(m):
+            op, quote, body = m.groups()
+            if op in ("=", "!=") and any((value(v) or ("", False))[1] for v in VAR.finditer(body)):
+                op = "=~" if op == "=" else "!~"
+            return op + quote + plain(body) + quote
+
+        return plain(MATCHER.sub(matcher, expr))
+
+
+    def series(labels):
+        inner = ",".join(f'{k}="{v}"' for k, v in labels.items() if k != "__name__")
+        return f"{labels.get('__name__', '')}{{{inner}}}"
+
+
+    def query_options(query, regex, since):
+        m = re.fullmatch(r"label_values\(\s*(?:(.*),\s*)?(\w+)\s*\)", query, re.S)
+        if m:
+            match = {"match[]": m.group(1)} if m.group(1) else {}
+            found = prom(f"label/{m.group(2)}/values", start=since, end=END, **match)
+        elif query.startswith("query_result("):
+            data = prom("query", query=query[len("query_result("):-1], time=END)
+            found = [f"{series(r['metric'])} {r['value'][1]}" for r in (data or {}).get("result", [])]
+        else:
+            found = [series(s) for s in prom("series", start=since, end=END, **{"match[]": query}) or []]
+        if not regex:
+            return found or []
+        pattern = re.compile((regex[1:].rsplit("/", 1)[0] if regex.startswith("/") else regex).replace("(?<", "(?P<"))
+        out = []
+        for text in found or []:
+            m = pattern.search(text)
+            if m:
+                out.append(m.groupdict().get("text") or (m.group(1) if m.groups() else m.group(0)))
+        return list(dict.fromkeys(out))
+
+
+    def variables(dashboard):
+        """Default selection of every template variable, and all its options."""
+        values, options = {}, {}
+        # variables follow the default time range of the dashboard, as in Grafana
+        shown = re.match(r"now-(\d+)([mhdw])", (dashboard.get("time") or {}).get("from", "now-6h"))
+        since = END - (int(shown.group(1)) * {"m": 60, "h": 3600, "d": 86400, "w": 604800}[shown.group(2)] if shown else 21600)
+        for var in dashboard.get("templating", {}).get("list", []):
+            kind, name = var["type"], var["name"]
+            current = (var.get("current") or {}).get("value")
+            if isinstance(current, list):
+                current = current[0] if current else None
+            if kind in ("datasource", "adhoc"):
+                continue
+            if kind == "constant":
+                found = [var.get("query")]
+            elif kind == "textbox":
+                found = [current or var.get("query") or ""]
+            elif kind == "interval":
+                found = ["5m"]
+            elif kind == "custom":
+                found = [p.split(" : ")[-1].strip() for p in re.split(r"(?<!\\),", var.get("query") or "")]
+            else:
+                query = var.get("query")
+                query = (query.get("query") if isinstance(query, dict) else query) or var.get("definition") or ""
+                regex = fill(var.get("regex") or "", values)
+                found = [o for o in query_options(fill(query, values).strip(), regex, since) if o]
+            options[name] = found
+            everything = var.get("includeAll") and current in (None, "", "$__all")
+            if everything and var.get("allValue"):
+                values[name] = (var["allValue"], True)
+                continue
+            chosen = found if everything else [current] if current in found else found[:1]
+            if len(chosen) > 1:
+                values[name] = ("(" + "|".join(re.sub(r"([.^$*+?()\[\]{}|\\])", r"\\\\\1", c) for c in chosen) + ")", True)
+            else:
+                values[name] = (chosen[0] if chosen else "", False)
+        return values, options
+
+
+    def panels(dashboard):
+        """Every panel with the variables it is repeated by."""
+        row = None
+        for p in dashboard.get("panels") or []:
+            if p.get("type") == "row":
+                row = p.get("repeat")
+                for child in p.get("panels", []):
+                    yield child, {row, child.get("repeat")}
+            else:
+                yield p, {row, p.get("repeat")}
+        for r in dashboard.get("rows") or []:
+            for p in r.get("panels", []):
+                yield p, {r.get("repeat"), p.get("repeat")}
+
+
+    def is_prometheus(ref, sources):
+        if isinstance(ref, dict):
+            if ref.get("type") not in (None, "datasource"):
+                return ref["type"] == "prometheus"
+            ref = ref.get("uid")
+        if not ref:
+            return True
+        name = VAR.fullmatch(ref)
+        if name:
+            ref = sources.get(name.group(1) or name.group(2) or name.group(3), "prometheus")
+        return ref.lower() == "prometheus"
+
+
+    def has_data(expr):
+        data = prom("query", query=expr, time=END)
+        if data and not data["result"]:
+            data = prom("query_range", query=expr, start=START, end=END, step=300)
+        return bool(data and data["result"])
+
+
     known = set(get(PROM + "/label/__name__/values")["data"])
     ds_uids = {d["uid"] for d in get(GRAFANA + "/api/datasources", True)} | DATASOURCES
     tok = re.compile(r"(?<![\w$])([a-zA-Z:][a-zA-Z0-9_:]*)\s*(?=\{|\[)")
-    problems = []
+    dead, checked = {}, 0
     for item in get(GRAFANA + "/api/search?type=dash-db&limit=5000", True):
         d = get(f"{GRAFANA}/api/dashboards/uid/{item['uid']}", True)["dashboard"]
-        panels = d.get("panels") or [p for r in d.get("rows", []) for p in r.get("panels", [])]
-        stack = list(panels)
-        while stack:
-            p = stack.pop()
-            stack += p.get("panels", [])
-            title = p.get("title", "?")
-            refs = [p.get("datasource")] + [t.get("datasource") for t in p.get("targets", [])]
+        sources = {v["name"]: v.get("query") for v in d.get("templating", {}).get("list", []) if v["type"] == "datasource"}
+        values, options = variables(d)
+        for p, repeats in panels(d):
+            key = (item["uid"], p.get("title", "?"))
+            targets = p.get("targets", [])
+            refs = [p.get("datasource")] + [t.get("datasource") for t in targets]
             bad = sorted({r["uid"] for r in refs if isinstance(r, dict) and r.get("uid") and not str(r["uid"]).startswith("$") and r["uid"] not in ds_uids})
             if bad:
-                problems.append(f"{item['uid']} / {title}: unknown datasource {', '.join(bad)}")
+                dead[key] = f"unknown datasource {', '.join(bad)}"
                 continue
-            exprs = [t["expr"] for t in p.get("targets", []) if t.get("expr") and not t.get("hide")]
-            used = {m for e in exprs for m in tok.findall(e) if "_" in m}
-            if used and not used & known and title not in DORMANT.get(item["uid"], []):
-                problems.append(f"{item['uid']} / {title}: no metric exists ({', '.join(sorted(used))[:120]})")
+            live = [t for t in targets if t.get("expr") and not t.get("hide")]
+            if not live:
+                continue
+            checked += 1
+            used = {m for t in live for m in tok.findall(t["expr"]) if "_" in m}
+            if used and not used & known:
+                dead[key] = f"no metric exists ({', '.join(sorted(used))[:120]})"
+                continue
+            queries = [t["expr"] for t in live if is_prometheus(t.get("datasource") or p.get("datasource"), sources)]
+            names = sorted(r for r in repeats if r in options)
+            combos = itertools.product(*(options[n] for n in names))
+            if queries and not any(has_data(fill(q, {**values, **{n: (v, False) for n, v in zip(names, combo)}})) for combo in combos for q in queries):
+                dead[key] = f"query returns nothing ({fill(queries[0], values)[:160]})"
 
-    print(f"{len(known)} metric names, {len(ds_uids)} datasources")
-    if not problems:
-        print("OK, every panel has a datasource and at least one existing metric")
-        sys.exit(0)
-    print(f"\n{len(problems)} dead panel(s):")
-    print("\n".join("  " + p for p in sorted(problems)))
-    print("\nFix the query or datasource, install the exporter, or list the panel in dormant.json.")
-    sys.exit(1)
+    allowed = {(uid, title) for uid, titles in DORMANT.items() for title in titles}
+    problems = [f"{uid} / {title}: {why}" for (uid, title), why in dead.items() if (uid, title) not in allowed]
+    stale = [f"{uid} / {title}" for uid, titles in DORMANT.items() for title, reason in titles.items() if (uid, title) not in dead and not reason.startswith("event:")]
+
+    print(f"{len(known)} metric names, {len(ds_uids)} datasources, {checked} panels, {len(dead)} without data")
+    if problems:
+        print(f"\n{len(problems)} dead panel(s), fix the query or datasource, install the exporter, or list the panel in dormant.json:")
+        print("\n".join("  " + p for p in sorted(problems)))
+    if stale:
+        print(f"\n{len(stale)} entries in dormant.json have data again or name no panel, remove them:")
+        print("\n".join("  " + s for s in sorted(stale)))
+    sys.exit(1 if problems or stale else 0)
   dormant.json: |
     {
-      "Mh1Ly1ZNz": [
-        "Average Response Time",
-        "Response Time (99th)"
-      ],
-      "alloy-loki": [
-        "Journal lines read in $cluster"
-      ],
-      "ceph-cephfs-overview": [
-        "Client Request Load - $mds_servers"
-      ],
-      "ceph-cluster": [
-        "Ceph MDS Versions"
-      ],
-      "cilium-agent": [
-        "# operations (max node)",
-        "# operations (sum all nodes)",
-        "# system calls (average node)",
-        "# system calls (max node)",
-        "Events received (average node)",
-        "Service Updates",
-        "latency (average node)",
-        "latency (max node)",
-        "system call latency (avg node)",
-        "system call latency (max node)"
-      ],
-      "drova-overview": [
-        "Consumer Processing p95 (messaging_*)",
-        "Publish / Consume per Service (messaging_*)"
-      ],
-      "drova-service-detail": [
-        "Consumer Lag (per group, per topic)",
-        "Consumer Throughput (msg/s consumed)"
-      ],
-      "envoy-gateway-global": [
-        "Avg Delete Duration",
-        "Deleted Resources Status",
-        "Recovered Panics",
-        "Total Delete Duration Bucket",
-        "Total Deleted Infrastructures",
-        "Total Deleted Resources",
-        "p50 Delete Duration",
-        "p99 Delete Duration"
-      ],
-      "etcd": [
-        "etcd active peers",
-        "etcd mvcc ranges",
-        "etcd peer round trip time"
-      ],
-      "hubble": [
-        "HTTP Protocol Usage",
-        "HTTP Request/Response Latency (p50)",
-        "HTTP Request/Response Latency (p99)",
-        "HTTP Requests",
-        "HTTP responses"
-      ],
-      "istio-control-plane": [
-        "Injection"
-      ],
-      "k8s-apiserver": [
-        "etcd helper cache hit ratio"
-      ],
-      "k8s-cluster-overview": [
-        "CPU Core Throttled by instance",
-        "Kubernetes Pods Status Reason"
-      ],
-      "k8s-node-overview": [
-        "IRQ Detail",
-        "PIDs Number and Limit",
-        "Power Supply",
-        "Processes Detailed States",
-        "TCP Stat",
-        "Threads Number and Limit"
-      ],
-      "k8s-views-namespaces": [
-        "Kubernetes Pods Status Reason"
-      ],
-      "k8s-views-nodes": [
-        "Number of CPU Core Throttled"
-      ],
-      "kafka-exporter": [
-        "Lag by  Consumer Group",
-        "Message consume per minute"
-      ],
-      "kyverno": [
-        "Deleted Objects (Last 24 Hours)",
-        "Deleted Objects (per-policy)",
-        "Deletion Failures (Last 24 Hours)",
-        "Deletion Failures (per-policy)",
-        "Image Validating Policies"
-      ],
-      "loki-stack": [
-        "Loki (distributor) - failed batch appends sent to ingesters"
-      ],
-      "openbao-metrics": [
-        "Consul Requests"
-      ],
-      "strimzi-operators": [
-        "Failed Reconciliation per hour"
-      ],
-      "tempo-operational": [
-        "Objects Combined / s",
-        "Objects Written / s",
-        "Pushes Failing (Distributor)"
-      ],
-      "tempo-reads": [
-      "Requests Executed"
-    ],
-    "tempo-service-graph": [
-        "Spans dropped (5m)"
-      ],
-      "tempo-writes": [
-        "QPS"
-      ],
-      "vector-throughput": [
-        "Buffer-full events (back-pressure)"
-      ],
-      "velero-overview": [
-        "Active Backup",
-        "Backup Count"
-      ]
+      "Mh1Ly1ZNz": {
+        "Average Response Time": "one Keycloak pod, no JGroups histogram",
+        "Changes in % of Error responses": "event: server errors",
+        "KUBERNETES - CPU Usage percentage": "broken: the kubelet scrape drops container_spec_*",
+        "Response Time (99th)": "one Keycloak pod, no JGroups histogram"
+      },
+      "alertmanager-state": {
+        "INFO firing (info -> nur Dashboard)": "event: an info alert fires"
+      },
+      "alloy-loki": {
+        "Journal lines read in $cluster": "Talos has no journal"
+      },
+      "argocd-overview": {
+        "Applications That Failed to Sync[7d]": "event: a sync fails",
+        "Notification Deliveries": "event: a notification is sent"
+      },
+      "ceph-cluster": {
+        "Ceph MDS Versions": "no CephFS",
+        "Down OSDs": "event: an OSD is down",
+        "Node CPU Usage": "broken: filters job=\"node\", the job is node-exporter"
+      },
+      "ceph-pool-overview": {
+        "Compression Eligibility": "no pool uses compression",
+        "Compression Factor": "no pool uses compression",
+        "Pools with Compression": "no pool uses compression"
+      },
+      "cert-manager": {
+        "ACME Requests by Cluster": "event: ACME requests",
+        "Certificate Renewal Events": "event: a certificate is renewed",
+        "Expiring Certificates": "event: a certificate is about to expire",
+        "Time to Automatic Renewal (<45 days)": "event: a certificate is renewed",
+        "Time to Expiration (<45 days)": "event: a certificate is about to expire"
+      },
+      "cilium-agent": {
+        "Invalid, Necessary K8s Events Received": "event: K8s event errors and failed map operations",
+        "Invalid, Unnecessary K8s Events Received": "event: K8s event errors and failed map operations",
+        "Valid, Unnecessary K8s Events Received": "event: K8s event errors and failed map operations",
+        "map ops (sum failures)": "event: K8s event errors and failed map operations"
+      },
+      "cilium-operator": {
+        "# interfaces with addresses available": "no operator IPAM",
+        "IP Addresses": "no operator IPAM",
+        "Number of nodes": "no operator IPAM"
+      },
+      "cnpg-postgres": {
+        "Volume Space Usage: Tablespaces": "no tablespaces"
+      },
+      "drova-overview": {
+        "Consumer Processing p95 (messaging_*)": "event: Kafka carries a message",
+        "Publish / Consume per Service (messaging_*)": "event: Kafka carries a message"
+      },
+      "drova-service-detail": {
+        "Consumer Lag (per group, per topic)": "event: Kafka carries a message",
+        "Consumer Throughput (msg/s consumed)": "event: Kafka carries a message",
+        "gRPC Server — Rate per Method": "the default service api-gateway serves no gRPC",
+        "gRPC Server — p99 Latency": "the default service api-gateway serves no gRPC"
+      },
+      "dtvmgcVNk": {
+        "Code to Token Events Rate": "event: a user logs in or out",
+        "Login Events Rate": "event: a user logs in or out",
+        "Logout Events Rate": "event: a user logs in or out",
+        "Password validations rate": "event: a user logs in or out",
+        "Refresh Token Events Rate": "event: a user logs in or out",
+        "Token Exchange Events Rate": "event: a user logs in or out"
+      },
+      "elasticsearch": {
+        "Tripped for breakers": "event: a breaker trips"
+      },
+      "envoy-gateway-global": {
+        "Avg Delete Duration": "event: the gateway deletes a resource",
+        "Deleted Resources Status": "event: the gateway deletes a resource",
+        "Recovered Panics": "event: a recovered panic",
+        "Total Delete Duration Bucket": "event: the gateway deletes a resource",
+        "Total Deleted Infrastructures": "event: the gateway deletes a resource",
+        "Total Deleted Resources": "event: the gateway deletes a resource",
+        "p50 Delete Duration": "event: the gateway deletes a resource",
+        "p99 Delete Duration": "event: the gateway deletes a resource"
+      },
+      "etcd": {
+        "etcd active peers": "single control plane, no peers",
+        "etcd mvcc ranges": "broken: etcd_debugging_mvcc_range_total does not exist",
+        "etcd peer round trip time": "single control plane, no peers"
+      },
+      "external-dns": {
+        "Number of AAAA records in registry": "no IPv6",
+        "Number of AAAA records in source": "no IPv6",
+        "Number of DNS AAAA-records that exists both in source and registry": "no IPv6"
+      },
+      "external-secrets": {
+        "ClusterExternalSecret error rate [15m]": "event: a reconcile fails",
+        "Not Ready ExternalSecrets  [15m]": "event: a reconcile fails",
+        "PushSecret error rate [15m]": "event: a reconcile fails",
+        "SecretStore error rate [15m]": "event: a reconcile fails"
+      },
+      "hubble": {
+        "HTTP Protocol Usage": "event: L7 HTTP traffic is observed",
+        "HTTP Request/Response Latency (p50)": "event: L7 HTTP traffic is observed",
+        "HTTP Request/Response Latency (p99)": "event: L7 HTTP traffic is observed",
+        "HTTP Requests": "event: L7 HTTP traffic is observed",
+        "HTTP responses": "broken: the metric is hubble_http_requests_total",
+        "Missing ICMPv6 Echo-Reply": "no IPv6",
+        "Missing TCPv6 SYN-ACKs": "no IPv6",
+        "TCPv6": "no IPv6"
+      },
+      "istio-control-plane": {
+        "Goroutines": "broken: filters app=\"istiod\", the label is job",
+        "Injection": "ambient mesh, no sidecar injection",
+        "Memory Allocations": "broken: filters app=\"istiod\", the label is job",
+        "Push Errors": "event: a config push fails"
+      },
+      "k8s-apiserver": {
+        "etcd helper cache hit ratio": "broken: the metric was removed upstream"
+      },
+      "k8s-cluster-overview": {
+        "CPU Core Throttled by instance": "VMs expose no throttle counters",
+        "Kubernetes Pods Status Reason": "event: a pod is evicted or lost",
+        "OOM Events by namespace": "event: an OOM kill"
+      },
+      "k8s-node-overview": {
+        "CPU Frequency Scaling": "not exposed by node-exporter on a Talos VM",
+        "Hardware Fan Speed": "not exposed by node-exporter on a Talos VM",
+        "Hardware Temperature Monitor": "not exposed by node-exporter on a Talos VM",
+        "IRQ Detail": "not exposed by node-exporter on a Talos VM",
+        "PIDs Number and Limit": "not exposed by node-exporter on a Talos VM",
+        "Power Supply": "not exposed by node-exporter on a Talos VM",
+        "Processes Detailed States": "not exposed by node-exporter on a Talos VM",
+        "Reboot Required": "not exposed by node-exporter on a Talos VM",
+        "Root FS Used": "not exposed by node-exporter on a Talos VM",
+        "RootFS Total": "not exposed by node-exporter on a Talos VM",
+        "Systemd Sockets Accepted": "not exposed by node-exporter on a Talos VM",
+        "Systemd Sockets Current": "not exposed by node-exporter on a Talos VM",
+        "Systemd Sockets Refused": "not exposed by node-exporter on a Talos VM",
+        "Systemd Units State": "not exposed by node-exporter on a Talos VM",
+        "TCP Stat": "not exposed by node-exporter on a Talos VM",
+        "Threads Number and Limit": "not exposed by node-exporter on a Talos VM"
+      },
+      "k8s-pod-overview": {
+        "Container Restarts by container": "event: a container restarts or stops",
+        "Last Terminated Exit Code": "event: a container restarts or stops",
+        "Last Terminated Reason": "event: a container restarts or stops",
+        "OOM Events by container": "event: an OOM kill",
+        "Unscheduled Pods": "event: a pod cannot be scheduled"
+      },
+      "k8s-views-namespaces": {
+        "Kubernetes Pods Status Reason": "event: a pod is evicted or lost",
+        "OOM Events by namespace, pod": "event: an OOM kill"
+      },
+      "k8s-views-nodes": {
+        "Number of CPU Core Throttled": "VMs expose no throttle counters",
+        "Persistent Volumes - Inodes": "the default node is a control plane without volumes",
+        "Persistent Volumes - Usage in %": "the default node is a control plane without volumes",
+        "Persistent Volumes - Usage in GB": "the default node is a control plane without volumes"
+      },
+      "kafka-exporter": {
+        "Lag by  Consumer Group": "event: a consumer group commits",
+        "Message consume per minute": "event: a consumer group commits"
+      },
+      "keda-scaled-object": {
+        "Scaled Object Metric Latency": "the default scaler (cpu) exports no value",
+        "Scaled Object Metric Value": "the default scaler (cpu) exports no value",
+        "Scaled Object Paused": "broken: keda_scaled_object_paused has no type label",
+        "Scaled Objects Paused": "event: a ScaledObject is paused"
+      },
+      "kyverno": {
+        "Audit-only Validating Policies": "no audit-only validating policies",
+        "Deleted Objects (Last 24 Hours)": "no deleting policies",
+        "Deleted Objects (per-policy)": "no deleting policies",
+        "Deletion Failures (Last 24 Hours)": "no deleting policies",
+        "Deletion Failures (per-policy)": "no deleting policies",
+        "Top 10 Failing Policies (Last 24 Hours)": "event: a policy fails",
+        "Top 10 Resource Kinds with Failures (Last 24 Hours)": "event: a policy fails"
+      },
+      "loki-stack": {
+        "Loki (distributor) - failed batch appends sent to ingesters": "broken: Loki 3.7 has no ingester_append_failures_total"
+      },
+      "netbird-api-exporter": {
+        "API Scrape Errors Rate": "event: a scrape fails",
+        "Nameserver Groups Enabled": "no nameserver group configured",
+        "Nameservers by Type": "no nameserver group configured"
+      },
+      "openbao-metrics": {
+        "Available Tokens": "event: OpenBao reports usage gauges only now and then",
+        "Consul Requests": "Raft storage, no Consul",
+        "Identity Entities Aliases by Method": "event: OpenBao reports usage gauges only now and then",
+        "Policy Set": "event: OpenBao reports usage gauges only now and then",
+        "Time of Operations in \"$mountpoint\"": "event: OpenBao reports usage gauges only now and then",
+        "Tokens by Auth Method": "event: OpenBao reports usage gauges only now and then",
+        "Tokens by Policy": "event: OpenBao reports usage gauges only now and then",
+        "Tokens by TTL": "event: OpenBao reports usage gauges only now and then"
+      },
+      "smartctl-exporter": {
+        "Critical Warnings": "event: a disk reports errors",
+        "Media Errors": "event: a disk reports errors",
+        "Unhealthy": "event: a disk reports errors",
+        "Wear Level on SATA Devices": "no SATA disk with a wear attribute"
+      },
+      "strimzi-operators": {
+        "Bridge CRs": "no such Strimzi resources",
+        "Connect CRs": "no such Strimzi resources",
+        "Connector CRs": "no such Strimzi resources",
+        "Failed Reconciliation per hour": "event: a reconciliation fails",
+        "Mirror Maker 2 CRs": "no such Strimzi resources",
+        "Rebalance CRs": "event: the operators report resource counts only now and then",
+        "Topics CRs": "event: the operators report resource counts only now and then",
+        "User CRs": "event: the operators report resource counts only now and then"
+      },
+      "tempo-operational": {
+        "Container Restarts": "event: a container restarts",
+        "Objects Combined / s": "compaction runs but Tempo exports no object counters, cause open",
+        "Objects Written / s": "compaction runs but Tempo exports no object counters, cause open",
+        "Push Latency (Generator)": "one process, no gRPC push to the generator",
+        "Pushes Failing (Distributor)": "event: compaction or push failures",
+        "Queries/Sec (Live Store)": "event: someone queries traces",
+        "Queries/Sec (Querier)": "event: someone queries traces",
+        "Queries/Sec (Query Frontend)": "event: someone queries traces",
+        "Query Latency (Live Store)": "event: someone queries traces",
+        "Query Latency (Querier)": "event: someone queries traces",
+        "Query Latency (Query Frontend)": "event: someone queries traces",
+        "Search Queries/Sec (Live Store)": "event: someone queries traces",
+        "Search Queries/Sec (Querier)": "event: someone queries traces",
+        "Search Queries/Sec (Query Frontend)": "event: someone queries traces",
+        "Search Query Latency (Live Store)": "event: someone queries traces",
+        "Search Query Latency (Querier)": "event: someone queries traces",
+        "Search Query Latency (Query Frontend)": "event: someone queries traces",
+        "maintenance errors": "event: a maintenance error"
+      },
+      "tempo-reads": {
+        "Latency": "event: someone queries traces",
+        "QPS": "event: someone queries traces"
+      },
+      "tempo-service-graph": {
+        "Spans dropped (5m)": "broken: Tempo 3 has no tempo_distributor_spans_dropped_total"
+      },
+      "tempo-writes": {
+        "Discarded spans": "event: discarded spans",
+        "Latency": "no memcached",
+        "QPS": "no memcached"
+      },
+      "vector-throughput": {
+        "Buffer-full events (back-pressure)": "broken: vector_buffer_events_total does not exist",
+        "Errors (rate)": "event: a component reports errors"
+      },
+      "velero-overview": {
+        "Active Backup": "broken: velero_backup_active_total does not exist",
+        "Backup Count": "broken: velero_backup_active_total does not exist"
+      }
     }
 ---
 apiVersion: batch/v1
@@ -186,6 +462,7 @@ spec:
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
+      ttlSecondsAfterFinished: 518400
       backoffLimit: 1
       template:
         spec:
