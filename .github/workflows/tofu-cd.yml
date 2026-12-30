@@ -22,6 +22,11 @@ on:
       - "tofu/modules/protected-storage-account/**"
   workflow_dispatch:
     inputs:
+      stack:
+        description: stack to plan and apply
+        type: choice
+        required: true
+        options: [netbird, uptime-kuma, harbor, state]
       allow_destroy:
         description: apply a plan that destroys resources
         type: boolean
@@ -57,11 +62,16 @@ jobs:
           BASE: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
+          STACK: ${{ inputs.stack }}
         run: |
           set -euo pipefail
           case "$EVENT" in
             workflow_dispatch)
-              echo 'matrix=["netbird","uptime-kuma","harbor","state"]' >> "$GITHUB_OUTPUT"
+              case "$STACK" in
+                netbird|uptime-kuma|harbor|state) ;;
+                *) echo "::error::unbekannter Stack: $STACK"; exit 1 ;;
+              esac
+              echo "matrix=[\"$STACK\"]" >> "$GITHUB_OUTPUT"
               exit 0 ;;
             pull_request) RANGE=("origin/$BASE...HEAD") ;;
             *)
@@ -102,12 +112,18 @@ jobs:
 
   plan:
     needs: changes
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.matrix != '[]'
+    # von Hand: Plan steht im Log, bevor das Gate im apply freigegeben wird
+    if: >-
+      needs.changes.outputs.matrix != '[]' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     name: plan (${{ matrix.module }})
+    outputs:
+      hash: ${{ steps.hash.outputs.hash }} # von Hand nur ein Stack, also eindeutig
     # uptime-kuma und harbor laufen auf dem in-cluster Runner (ARC scale set "tofu")
     runs-on: ${{ (matrix.module == 'netbird' || matrix.module == 'state') && 'ubuntu-latest' || 'tofu' }}
     env:
-      TF_ENCRYPTION: ${{ matrix.module == 'netbird' && secrets.TF_ENCRYPTION_NETBIRD || matrix.module == 'harbor' && secrets.TF_ENCRYPTION_HARBOR || matrix.module == 'state' && secrets.TF_ENCRYPTION_STATE || secrets.TF_ENCRYPTION_UPTIME_KUMA }}
+      TF_ENCRYPTION: ${{ matrix.module == 'netbird' && secrets.TF_ENCRYPTION_NETBIRD || matrix.module == 'harbor' && secrets.TF_ENCRYPTION_HARBOR || matrix.module == 'state' && secrets.TF_ENCRYPTION_STATE || matrix.module == 'uptime-kuma' && secrets.TF_ENCRYPTION_UPTIME_KUMA || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -128,16 +144,14 @@ jobs:
       - name: tofu plan
         working-directory: tofu/stacks/${{ matrix.module }}
         env:
-          TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          TF_VAR_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
-          TF_VAR_publish_apex: true
-          TF_VAR_netbird_api_token: ${{ secrets.NETBIRD_API_TOKEN }}
+          # jeder Stack bekommt nur seine eigenen Secrets
+          TF_VAR_netbird_api_token: ${{ matrix.module == 'netbird' && secrets.NETBIRD_API_TOKEN || '' }}
           TF_VAR_uptime_kuma_url: http://uptime-kuma.uptime-kuma.svc.cluster.local:3001
           TF_VAR_harbor_url: http://harbor.harbor.svc.cluster.local
-          TF_VAR_harbor_password: ${{ secrets.HARBOR_ADMIN_PASSWORD }}
-          TF_VAR_uptime_kuma_password: ${{ secrets.UPTIME_KUMA_PASSWORD }}
-          TF_VAR_telegram_bot_token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TF_VAR_slack_webhook_url: ${{ secrets.SLACK_WEBHOOK_URL }}
+          TF_VAR_harbor_password: ${{ matrix.module == 'harbor' && secrets.HARBOR_ADMIN_PASSWORD || '' }}
+          TF_VAR_uptime_kuma_password: ${{ matrix.module == 'uptime-kuma' && secrets.UPTIME_KUMA_PASSWORD || '' }}
+          TF_VAR_telegram_bot_token: ${{ matrix.module == 'uptime-kuma' && secrets.TELEGRAM_BOT_TOKEN || '' }}
+          TF_VAR_slack_webhook_url: ${{ matrix.module == 'uptime-kuma' && secrets.SLACK_WEBHOOK_URL || '' }}
         run: set -o pipefail; tofu plan -input=false -no-color -lock=false -out=tfplan 2>&1 | tee plan_output.txt
 
       # Hash statt Plan-Datei: die enthaelt Tokens im Klartext und duerfte nie als
@@ -153,6 +167,7 @@ jobs:
           echo "Plan-Hash: $H"
 
       - name: Comment plan on PR
+        if: github.event_name == 'pull_request'
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:
           script: |
@@ -171,13 +186,18 @@ jobs:
             }
 
   apply:
-    needs: changes
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.changes.outputs.matrix != '[]'
+    needs: [changes, plan]
+    # push: plan ist uebersprungen, der Hash kommt aus dem PR-Kommentar
+    if: >-
+      !cancelled() && needs.changes.result == 'success' &&
+      github.ref == 'refs/heads/main' && needs.changes.outputs.matrix != '[]' &&
+      (github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && needs.plan.result == 'success'))
     name: apply (${{ matrix.module }})
     runs-on: ${{ (matrix.module == 'netbird' || matrix.module == 'state') && 'ubuntu-latest' || 'tofu' }}
     env:
       ARM_CLIENT_ID: ${{ matrix.module == 'state' && secrets.AZURE_STATE_CLIENT_ID || secrets.AZURE_APPLY_CLIENT_ID }}
-      TF_ENCRYPTION: ${{ matrix.module == 'netbird' && secrets.TF_ENCRYPTION_NETBIRD || matrix.module == 'harbor' && secrets.TF_ENCRYPTION_HARBOR || matrix.module == 'state' && secrets.TF_ENCRYPTION_STATE || secrets.TF_ENCRYPTION_UPTIME_KUMA }}
+      TF_ENCRYPTION: ${{ matrix.module == 'netbird' && secrets.TF_ENCRYPTION_NETBIRD || matrix.module == 'harbor' && secrets.TF_ENCRYPTION_HARBOR || matrix.module == 'state' && secrets.TF_ENCRYPTION_STATE || matrix.module == 'uptime-kuma' && secrets.TF_ENCRYPTION_UPTIME_KUMA || '' }}
     # state: eigene App, die Konten aendern darf; OIDC nur aus diesem Environment
     environment: ${{ matrix.module == 'state' && 'tofu-apply-state' || 'tofu-apply' }}
     concurrency:
@@ -204,16 +224,14 @@ jobs:
         id: replan
         working-directory: tofu/stacks/${{ matrix.module }}
         env:
-          TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          TF_VAR_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
-          TF_VAR_publish_apex: true
-          TF_VAR_netbird_api_token: ${{ secrets.NETBIRD_API_TOKEN }}
+          # jeder Stack bekommt nur seine eigenen Secrets
+          TF_VAR_netbird_api_token: ${{ matrix.module == 'netbird' && secrets.NETBIRD_API_TOKEN || '' }}
           TF_VAR_uptime_kuma_url: http://uptime-kuma.uptime-kuma.svc.cluster.local:3001
           TF_VAR_harbor_url: http://harbor.harbor.svc.cluster.local
-          TF_VAR_harbor_password: ${{ secrets.HARBOR_ADMIN_PASSWORD }}
-          TF_VAR_uptime_kuma_password: ${{ secrets.UPTIME_KUMA_PASSWORD }}
-          TF_VAR_telegram_bot_token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TF_VAR_slack_webhook_url: ${{ secrets.SLACK_WEBHOOK_URL }}
+          TF_VAR_harbor_password: ${{ matrix.module == 'harbor' && secrets.HARBOR_ADMIN_PASSWORD || '' }}
+          TF_VAR_uptime_kuma_password: ${{ matrix.module == 'uptime-kuma' && secrets.UPTIME_KUMA_PASSWORD || '' }}
+          TF_VAR_telegram_bot_token: ${{ matrix.module == 'uptime-kuma' && secrets.TELEGRAM_BOT_TOKEN || '' }}
+          TF_VAR_slack_webhook_url: ${{ matrix.module == 'uptime-kuma' && secrets.SLACK_WEBHOOK_URL || '' }}
         run: |
           set -euo pipefail
           tofu plan -input=false -no-color -lock-timeout=5m -out=tfplan
@@ -230,9 +248,14 @@ jobs:
           script: |
             const mod = '${{ matrix.module }}';
             const applyHash = '${{ steps.replan.outputs.hash }}';
-            const missing = (msg) => context.eventName === 'push'
-              ? core.setFailed(msg)
-              : core.warning(`${msg} — apply laeuft weiter.`);
+            if (context.eventName === 'workflow_dispatch') {
+              const planned = '${{ needs.plan.outputs.hash }}';
+              if (planned !== applyHash) {
+                core.setFailed(`Plan weicht vom Plan-Job ab.\n  geplant: ${planned}\n  jetzt:   ${applyHash}`);
+              }
+              return;
+            }
+            const missing = (msg) => core.setFailed(msg);
             const { data: prs } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
               owner: context.repo.owner, repo: context.repo.repo, commit_sha: context.sha,
             });
