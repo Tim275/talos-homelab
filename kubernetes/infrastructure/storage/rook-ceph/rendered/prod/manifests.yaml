@@ -34457,12 +34457,6 @@ metadata:
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: released-pv-cleanup
-  namespace: rook-ceph
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
   labels:
     app.kubernetes.io/created-by: helm
     app.kubernetes.io/instance: rook-ceph
@@ -35639,20 +35633,6 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: released-pv-cleanup
-rules:
-- apiGroups:
-  - ""
-  resources:
-  - persistentvolumes
-  verbs:
-  - get
-  - list
-  - delete
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
   labels:
     app.kubernetes.io/created-by: helm
     app.kubernetes.io/instance: rook-ceph
@@ -36778,19 +36758,6 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: released-pv-cleanup
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: released-pv-cleanup
-subjects:
-- kind: ServiceAccount
-  name: released-pv-cleanup
-  namespace: rook-ceph
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
   labels:
     app.kubernetes.io/created-by: helm
     app.kubernetes.io/instance: rook-ceph
@@ -37240,58 +37207,6 @@ spec:
           - key: ceph-secret
             path: ceph-secret
           secretName: rook-ceph-mon
----
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: released-pv-cleanup
-  namespace: rook-ceph
-spec:
-  concurrencyPolicy: Forbid
-  failedJobsHistoryLimit: 3
-  jobTemplate:
-    spec:
-      backoffLimit: 1
-      template:
-        spec:
-          containers:
-          - command:
-            - /bin/bash
-            - -c
-            - |
-              set -eo pipefail
-              THRESHOLD_HOURS=1
-              REMOVED=0
-              NOW=$(date +%s)
-              echo "[$(date)] Scanning Released PVs older than ${THRESHOLD_HOURS}h"
-              while IFS=$'\t' read -r NAME STATUS AGE_TS POLICY; do
-                [ "$STATUS" != "Released" ] && continue
-                [ "$POLICY" = "Retain" ] && continue
-                [ -z "$AGE_TS" ] && continue
-                TS=$(date -D "%Y-%m-%dT%H:%M:%SZ" -d "$AGE_TS" +%s) || {
-                  echo "  FEHLER: konnte $AGE_TS nicht parsen" >&2; exit 1; }
-                AGE_H=$(( (NOW - TS) / 3600 ))
-                if [ $AGE_H -ge $THRESHOLD_HOURS ]; then
-                  echo "  delete $NAME (Released ${AGE_H}h)"
-                  kubectl delete pv "$NAME" --wait=false 2>&1 | tail -1
-                  REMOVED=$((REMOVED+1))
-                fi
-              done < <(kubectl get pv -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.phase}{"\t"}{.metadata.creationTimestamp}{"\t"}{.spec.persistentVolumeReclaimPolicy}{"\n"}{end}')
-              echo "[$(date)] Done. Removed $REMOVED Released PVs."
-            image: docker.io/alpine/k8s:1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9
-            name: cleanup
-            resources:
-              limits:
-                cpu: 200m
-                memory: 128Mi
-              requests:
-                cpu: 50m
-                memory: 64Mi
-          restartPolicy: OnFailure
-          serviceAccountName: released-pv-cleanup
-      ttlSecondsAfterFinished: 600
-  schedule: 37 * * * *
-  successfulJobsHistoryLimit: 3
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
