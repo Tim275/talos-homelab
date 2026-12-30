@@ -10,6 +10,7 @@ on:
       - "tofu/stacks/uptime-kuma/**"
       - "tofu/stacks/harbor/**"
       - "tofu/stacks/state/**"
+      - "tofu/modules/protected-storage-account/**"
   push:
     branches: [main]
     paths:
@@ -18,6 +19,7 @@ on:
       - "tofu/stacks/uptime-kuma/**"
       - "tofu/stacks/harbor/**"
       - "tofu/stacks/state/**"
+      - "tofu/modules/protected-storage-account/**"
   workflow_dispatch:
     inputs:
       allow_destroy:
@@ -80,7 +82,9 @@ jobs:
 
           LIST=""
           for m in "${MODULES[@]}"; do
-            files=$(git diff --name-only "${RANGE[@]}" -- "tofu/stacks/$m/" ':!*.md')
+            paths=("tofu/stacks/$m/")
+            [ "$m" = state ] && paths+=("tofu/modules/protected-storage-account/")
+            files=$(git diff --name-only "${RANGE[@]}" -- "${paths[@]}" ':!*.md')
             [ -n "$files" ] || continue
             # ausserhalb von HCL kann '#' Nutzdaten sein (yaml, tftpl) — dort nicht filtern
             if grep -qvE '\.(tofu|tf|hcl)$' <<<"$files"; then
@@ -88,7 +92,7 @@ jobs:
               continue
             fi
             # reine Kommentar-/Leerzeilen-Diffs loesen kein apply aus
-            body=$(git diff -U0 "${RANGE[@]}" -- "tofu/stacks/$m/" \
+            body=$(git diff -U0 "${RANGE[@]}" -- "${paths[@]}" \
               | grep -E '^[+-]' | grep -vE '^(\+\+\+|---)' \
               | sed -E 's/^[+-][[:space:]]*//' | grep -vE '^(#|//|$)' || true)
             [ -n "$body" ] && LIST="$LIST\"$m\","

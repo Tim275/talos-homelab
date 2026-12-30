@@ -24,5 +24,10 @@ resource "proxmox_ceph_pool" "this" {
   min_size          = 1
   pg_num            = each.value.pg_num
   pg_autoscale_mode = "on"
+
+  lifecycle {
+    prevent_destroy = true
+    ignore_changes  = [pg_num]
+  }
 }
 #
