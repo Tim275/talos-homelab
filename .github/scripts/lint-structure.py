@@ -461,6 +461,11 @@ def main(path: str) -> int:
         if f.suffix in (".yaml", ".toml") and es not in f.parents and "rendered" not in f.parts and "-es-elastic-user" in f.read_text():
             err(f.relative_to(repo), "elastic superuser outside the elasticsearch component, use a file realm user")
 
+    for k in (root / "infrastructure" / "storage" / "velero" / "overlays").glob("*/kustomization.yaml"):
+        minor = {i["name"].rsplit("/", 1)[-1]: int(re.match(r"v1\.(\d+)", i["newTag"]).group(1)) for i in yaml.safe_load(k.read_text()).get("images", []) if "velero" in i["name"]}
+        if minor.get("velero", 0) - minor.get("velero-plugin-for-aws", 0) != 4:
+            err(k.relative_to(repo), "velero 1.x needs velero-plugin-for-aws 1.(x-4), see the plugin README")
+
     failed += len(global_errors)
     print(f"\nSummary: {len(comps)} components, {len(starts)} rows, {failed} failed")
     return 1 if failed else 0
