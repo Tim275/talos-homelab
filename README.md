@@ -193,19 +193,9 @@ Held together using Proxmox VE, OpenTofu, Talos Linux, Kubernetes, Argo CD and c
         <td>Trace storage.</td>
     </tr>
     <tr>
-        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/jaeger.png"></td>
-        <td><a href="https://www.jaegertracing.io/">Jaeger</a></td>
-        <td>Tracing UI backed by Elasticsearch.</td>
-    </tr>
-    <tr>
         <td><img width="32" src="https://opentelemetry.io/img/logos/opentelemetry-icon-color.png"></td>
         <td><a href="https://opentelemetry.io/">OpenTelemetry</a></td>
         <td>Collectors for traces, metrics and logs.</td>
-    </tr>
-    <tr>
-        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/elasticsearch.png"></td>
-        <td><a href="https://www.elastic.co/elasticsearch">Elasticsearch</a></td>
-        <td>Search and log analytics with Kibana, fed by Vector.</td>
     </tr>
 </table>
 
