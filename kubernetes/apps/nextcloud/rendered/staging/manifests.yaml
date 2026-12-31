@@ -1,0 +1,1178 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+    argocd.argoproj.io/sync-wave: "-2"
+  labels:
+    app.kubernetes.io/name: nextcloud
+    gateway-access: platform
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+  name: nextcloud
+---
+apiVersion: v1
+automountServiceAccountToken: false
+kind: ServiceAccount
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  name: eso
+  namespace: nextcloud
+---
+apiVersion: v1
+data:
+  redis-additional.conf: |
+    save ""
+    maxmemory 192mb
+    # evicting a file lock would allow two writers
+    maxmemory-policy noeviction
+kind: ConfigMap
+metadata:
+  name: redis-nextcloud-config
+  namespace: nextcloud
+---
+apiVersion: v1
+data:
+  .htaccess: |-
+    # line below if for Apache 2.4
+    <ifModule mod_authz_core.c>
+    Require all denied
+    </ifModule>
+    # line below if for Apache 2.2
+    <ifModule !mod_authz_core.c>
+    deny from all
+    </ifModule>
+    # section for Apache 2.2 and 2.4
+    <ifModule mod_autoindex.c>
+    IndexIgnore *
+    </ifModule>
+  address.config.php: |-
+    <?php
+    $CONFIG = [
+      'overwrite.cli.url' => 'https://nextcloud.staging.timourhomelab.org',
+      'overwritehost' => 'nextcloud.staging.timourhomelab.org',
+      'overwriteprotocol' => 'https',
+      'trusted_proxies' => ['10.244.0.0/16'],
+    ];
+  apache-pretty-urls.config.php: |-
+    <?php
+    $CONFIG = array (
+      'htaccess.RewriteBase' => '/',
+    );
+  apcu.config.php: |-
+    <?php
+    $CONFIG = array (
+      'memcache.local' => '\OC\Memcache\APCu',
+    );
+  apps.config.php: |-
+    <?php
+    $CONFIG = array (
+      'apps_paths' => array (
+          0 => array (
+                  'path'     => OC::$SERVERROOT.'/apps',
+                  'url'      => '/apps',
+                  'writable' => false,
+          ),
+          1 => array (
+                  'path'     => OC::$SERVERROOT.'/custom_apps',
+                  'url'      => '/custom_apps',
+                  'writable' => true,
+          ),
+      ),
+    );
+  autoconfig.php: |-
+    <?php
+
+    $autoconfig_enabled = false;
+
+    if (getenv('SQLITE_DATABASE')) {
+        $AUTOCONFIG['dbtype'] = 'sqlite';
+        $AUTOCONFIG['dbname'] = getenv('SQLITE_DATABASE');
+        $autoconfig_enabled = true;
+    } elseif (getenv('MYSQL_DATABASE_FILE') && getenv('MYSQL_USER_FILE') && getenv('MYSQL_PASSWORD_FILE') && getenv('MYSQL_HOST')) {
+        $AUTOCONFIG['dbtype'] = 'mysql';
+        $AUTOCONFIG['dbname'] = trim(file_get_contents(getenv('MYSQL_DATABASE_FILE')));
+        $AUTOCONFIG['dbuser'] = trim(file_get_contents(getenv('MYSQL_USER_FILE')));
+        $AUTOCONFIG['dbpass'] = trim(file_get_contents(getenv('MYSQL_PASSWORD_FILE')));
+        $AUTOCONFIG['dbhost'] = getenv('MYSQL_HOST');
+        $autoconfig_enabled = true;
+    } elseif (getenv('MYSQL_DATABASE') && getenv('MYSQL_USER') && getenv('MYSQL_PASSWORD') && getenv('MYSQL_HOST')) {
+        $AUTOCONFIG['dbtype'] = 'mysql';
+        $AUTOCONFIG['dbname'] = getenv('MYSQL_DATABASE');
+        $AUTOCONFIG['dbuser'] = getenv('MYSQL_USER');
+        $AUTOCONFIG['dbpass'] = getenv('MYSQL_PASSWORD');
+        $AUTOCONFIG['dbhost'] = getenv('MYSQL_HOST');
+        $autoconfig_enabled = true;
+    } elseif (getenv('POSTGRES_DB_FILE') && getenv('POSTGRES_USER_FILE') && getenv('POSTGRES_PASSWORD_FILE') && getenv('POSTGRES_HOST')) {
+        $AUTOCONFIG['dbtype'] = 'pgsql';
+        $AUTOCONFIG['dbname'] = trim(file_get_contents(getenv('POSTGRES_DB_FILE')));
+        $AUTOCONFIG['dbuser'] = trim(file_get_contents(getenv('POSTGRES_USER_FILE')));
+        $AUTOCONFIG['dbpass'] = trim(file_get_contents(getenv('POSTGRES_PASSWORD_FILE')));
+        $AUTOCONFIG['dbhost'] = getenv('POSTGRES_HOST');
+        $autoconfig_enabled = true;
+    } elseif (getenv('POSTGRES_DB') && getenv('POSTGRES_USER') && getenv('POSTGRES_PASSWORD') && getenv('POSTGRES_HOST')) {
+        $AUTOCONFIG['dbtype'] = 'pgsql';
+        $AUTOCONFIG['dbname'] = getenv('POSTGRES_DB');
+        $AUTOCONFIG['dbuser'] = getenv('POSTGRES_USER');
+        $AUTOCONFIG['dbpass'] = getenv('POSTGRES_PASSWORD');
+        $AUTOCONFIG['dbhost'] = getenv('POSTGRES_HOST');
+        $autoconfig_enabled = true;
+    }
+
+    if ($autoconfig_enabled) {
+        $AUTOCONFIG['directory'] = getenv('NEXTCLOUD_DATA_DIR') ?: '/var/www/html/data';
+    }
+  helm-metrics.config.php: |-
+    <?php
+
+    $openmetricsAllowedClients = getenv('OPENMETRICS_ALLOWED_CLIENTS');
+    if ($openmetricsAllowedClients) {
+      $CONFIG['openmetrics_allowed_clients'] = array_filter(array_map('trim', explode(',', $openmetricsAllowedClients)));
+    }
+  homelab.config.php: |-
+    <?php
+    $CONFIG = [
+      'dbdriveroptions' => [\Pdo\Mysql::ATTR_SSL_CA => '/etc/mariadb/ca.crt'],
+      'memcache.distributed' => '\OC\Memcache\Redis',
+      'memcache.locking' => '\OC\Memcache\Redis',
+      'redis' => ['host' => 'redis-nextcloud.nextcloud.svc.cluster.local', 'port' => 6379],
+      // the kubelet creates the directory, uid 33 cannot chmod it
+      'check_data_directory_permissions' => false,
+      'default_phone_region' => 'DE',
+      'default_timezone' => 'Europe/Berlin',
+      'maintenance_window_start' => 1,
+      'log_type' => 'errorlog',
+      'loglevel' => 2,
+      'preview_max_x' => 2048,
+      'preview_max_y' => 2048,
+      // keycloak has a private address, user_oidc 8.13 has no switch of its own
+      'allow_local_remote_servers' => true,
+      'user_oidc' => [
+        'default_token_endpoint_auth_method' => 'client_secret_post',
+      ],
+    ];
+  redis.config.php: |-
+    <?php
+    if (getenv('REDIS_HOST')) {
+      $CONFIG = array(
+        'memcache.distributed' => '\OC\Memcache\Redis',
+        'memcache.locking' => '\OC\Memcache\Redis',
+        'redis' => array(
+          'host' => getenv('REDIS_HOST'),
+          'password' => getenv('REDIS_HOST_PASSWORD_FILE') ? trim(file_get_contents(getenv('REDIS_HOST_PASSWORD_FILE'))) : (string) getenv('REDIS_HOST_PASSWORD'),
+        ),
+      );
+
+      if (getenv('REDIS_HOST_PORT') !== false) {
+        $CONFIG['redis']['port'] = (int) getenv('REDIS_HOST_PORT');
+      } elseif (getenv('REDIS_HOST')[0] != '/') {
+        $CONFIG['redis']['port'] = 6379;
+      }
+
+      if (getenv('REDIS_HOST_USER') !== false) {
+        $CONFIG['redis']['user'] = (string) getenv('REDIS_HOST_USER');
+      }
+    }
+  reverse-proxy.config.php: |-
+    <?php
+    $overwriteHost = getenv('OVERWRITEHOST');
+    if ($overwriteHost) {
+      $CONFIG['overwritehost'] = $overwriteHost;
+    }
+
+    $overwriteProtocol = getenv('OVERWRITEPROTOCOL');
+    if ($overwriteProtocol) {
+      $CONFIG['overwriteprotocol'] = $overwriteProtocol;
+    }
+
+    $overwriteCliUrl = getenv('OVERWRITECLIURL');
+    if ($overwriteCliUrl) {
+      $CONFIG['overwrite.cli.url'] = $overwriteCliUrl;
+    }
+
+    $overwriteWebRoot = getenv('OVERWRITEWEBROOT');
+    if ($overwriteWebRoot) {
+      $CONFIG['overwritewebroot'] = $overwriteWebRoot;
+    }
+
+    $overwriteCondAddr = getenv('OVERWRITECONDADDR');
+    if ($overwriteCondAddr) {
+      $CONFIG['overwritecondaddr'] = $overwriteCondAddr;
+    }
+
+    $trustedProxies = getenv('TRUSTED_PROXIES');
+    if ($trustedProxies) {
+      $CONFIG['trusted_proxies'] = array_filter(array_map('trim', explode(' ', $trustedProxies)));
+    }
+
+    $forwardedForHeaders = getenv('FORWARDED_FOR_HEADERS');
+    if ($forwardedForHeaders) {
+      $CONFIG['forwarded_for_headers'] = array_filter(array_map('trim', explode(' ', $forwardedForHeaders)));
+    }
+  s3.config.php: |-
+    <?php
+    if (getenv('OBJECTSTORE_S3_BUCKET')) {
+      $use_ssl = getenv('OBJECTSTORE_S3_SSL');
+      $use_path = getenv('OBJECTSTORE_S3_USEPATH_STYLE');
+      $use_legacyauth = getenv('OBJECTSTORE_S3_LEGACYAUTH');
+      $autocreate = getenv('OBJECTSTORE_S3_AUTOCREATE');
+      $CONFIG = array(
+        'objectstore' => array(
+          'class' => '\OC\Files\ObjectStore\S3',
+          'arguments' => array(
+            'bucket' => getenv('OBJECTSTORE_S3_BUCKET'),
+            'region' => getenv('OBJECTSTORE_S3_REGION') ?: '',
+            'hostname' => getenv('OBJECTSTORE_S3_HOST') ?: '',
+            'port' => getenv('OBJECTSTORE_S3_PORT') ?: '',
+            'storageClass' => getenv('OBJECTSTORE_S3_STORAGE_CLASS') ?: '',
+            'objectPrefix' => getenv("OBJECTSTORE_S3_OBJECT_PREFIX") ? getenv("OBJECTSTORE_S3_OBJECT_PREFIX") : "urn:oid:",
+            'autocreate' => strtolower($autocreate) !== 'false',
+            'use_ssl' => strtolower($use_ssl) !== 'false',
+            // required for some non Amazon S3 implementations
+            'use_path_style' => $use_path == true && strtolower($use_path) !== 'false',
+            // required for older protocol versions
+            'legacy_auth' => $use_legacyauth == true && strtolower($use_legacyauth) !== 'false'
+          )
+        )
+      );
+
+      if (getenv('OBJECTSTORE_S3_KEY_FILE')) {
+        $CONFIG['objectstore']['arguments']['key'] = trim(file_get_contents(getenv('OBJECTSTORE_S3_KEY_FILE')));
+      } elseif (getenv('OBJECTSTORE_S3_KEY')) {
+        $CONFIG['objectstore']['arguments']['key'] = getenv('OBJECTSTORE_S3_KEY');
+      } else {
+        $CONFIG['objectstore']['arguments']['key'] = '';
+      }
+
+      if (getenv('OBJECTSTORE_S3_SECRET_FILE')) {
+        $CONFIG['objectstore']['arguments']['secret'] = trim(file_get_contents(getenv('OBJECTSTORE_S3_SECRET_FILE')));
+      } elseif (getenv('OBJECTSTORE_S3_SECRET')) {
+        $CONFIG['objectstore']['arguments']['secret'] = getenv('OBJECTSTORE_S3_SECRET');
+      } else {
+        $CONFIG['objectstore']['arguments']['secret'] = '';
+      }
+
+      if (getenv('OBJECTSTORE_S3_SSE_C_KEY_FILE')) {
+        $CONFIG['objectstore']['arguments']['sse_c_key'] = trim(file_get_contents(getenv('OBJECTSTORE_S3_SSE_C_KEY_FILE')));
+      } elseif (getenv('OBJECTSTORE_S3_SSE_C_KEY')) {
+        $CONFIG['objectstore']['arguments']['sse_c_key'] = getenv('OBJECTSTORE_S3_SSE_C_KEY');
+      }
+    }
+  smtp.config.php: |-
+    <?php
+    if (getenv('SMTP_HOST') && getenv('MAIL_FROM_ADDRESS') && getenv('MAIL_DOMAIN')) {
+      $CONFIG = array (
+        'mail_smtpmode' => 'smtp',
+        'mail_smtphost' => getenv('SMTP_HOST'),
+        'mail_smtpport' => getenv('SMTP_PORT') ?: (getenv('SMTP_SECURE') ? 465 : 25),
+        'mail_smtpsecure' => getenv('SMTP_SECURE') ?: '',
+        'mail_smtpauth' => getenv('SMTP_NAME') && (getenv('SMTP_PASSWORD') || getenv('SMTP_PASSWORD_FILE')),
+        'mail_smtpauthtype' => getenv('SMTP_AUTHTYPE') ?: 'LOGIN',
+        'mail_smtpname' => getenv('SMTP_NAME') ?: '',
+        'mail_from_address' => getenv('MAIL_FROM_ADDRESS'),
+        'mail_domain' => getenv('MAIL_DOMAIN'),
+      );
+
+      if (getenv('SMTP_PASSWORD_FILE')) {
+          $CONFIG['mail_smtppassword'] = trim(file_get_contents(getenv('SMTP_PASSWORD_FILE')));
+      } elseif (getenv('SMTP_PASSWORD')) {
+          $CONFIG['mail_smtppassword'] = getenv('SMTP_PASSWORD');
+      } else {
+          $CONFIG['mail_smtppassword'] = '';
+      }
+    }
+  swift.config.php: |-
+    <?php
+    if (getenv('OBJECTSTORE_SWIFT_URL')) {
+        $autocreate = getenv('OBJECTSTORE_SWIFT_AUTOCREATE');
+      $CONFIG = array(
+        'objectstore' => [
+          'class' => 'OC\\Files\\ObjectStore\\Swift',
+          'arguments' => [
+            'autocreate' => $autocreate == true && strtolower($autocreate) !== 'false',
+            'user' => [
+              'name' => getenv('OBJECTSTORE_SWIFT_USER_NAME'),
+              'password' => getenv('OBJECTSTORE_SWIFT_USER_PASSWORD'),
+              'domain' => [
+                'name' => (getenv('OBJECTSTORE_SWIFT_USER_DOMAIN')) ?: 'Default',
+              ],
+            ],
+            'scope' => [
+              'project' => [
+                'name' => getenv('OBJECTSTORE_SWIFT_PROJECT_NAME'),
+                'domain' => [
+                  'name' => (getenv('OBJECTSTORE_SWIFT_PROJECT_DOMAIN')) ?: 'Default',
+                ],
+              ],
+            ],
+            'serviceName' => (getenv('OBJECTSTORE_SWIFT_SERVICE_NAME')) ?: 'swift',
+            'region' => getenv('OBJECTSTORE_SWIFT_REGION'),
+            'url' => getenv('OBJECTSTORE_SWIFT_URL'),
+            'bucket' => getenv('OBJECTSTORE_SWIFT_CONTAINER_NAME'),
+          ]
+        ]
+      );
+    }
+  upgrade-disable-web.config.php: |-
+    <?php
+    $CONFIG = array (
+      'upgrade.disable-web' => true,
+    );
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/instance: nextcloud
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: nextcloud
+    app.kubernetes.io/version: 35.0.4
+    helm.sh/chart: nextcloud-9.4.7
+  name: nextcloud-config
+---
+apiVersion: v1
+data:
+  before-starting.sh: |
+    #!/bin/sh
+    set -e
+    php occ app:list --enabled --output=json | grep -q '"user_oidc"' || php occ app:install user_oidc || php occ app:enable user_oidc
+    php occ user_oidc:provider keycloak --clientid=nextcloud --clientsecret="$OIDC_CLIENT_SECRET" --discoveryuri="$OIDC_DISCOVERY_URI" --scope="openid email profile" --mapping-uid=preferred_username --unique-uid=0 >/dev/null
+    php occ config:app:set --type=string --value=0 user_oidc allow_multiple_user_backends
+    php occ background:cron
+    php occ db:add-missing-indices --no-interaction
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/instance: nextcloud
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: nextcloud
+    app.kubernetes.io/version: 35.0.4
+    helm.sh/chart: nextcloud-9.4.7
+  name: nextcloud-hooks
+---
+apiVersion: v1
+data:
+  redis-session.ini: |-
+    session.save_handler = redis
+    session.save_path = "tcp://redis-nextcloud.nextcloud.svc.cluster.local:6379"
+    redis.session.locking_enabled = 1
+    redis.session.lock_retries = -1
+    redis.session.lock_wait_time = 10000
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/instance: nextcloud
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: nextcloud
+    app.kubernetes.io/version: 35.0.4
+    helm.sh/chart: nextcloud-9.4.7
+  name: nextcloud-phpconfig
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/component: app
+    app.kubernetes.io/instance: nextcloud
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/monitor: enabled
+    app.kubernetes.io/name: nextcloud
+    app.kubernetes.io/version: 35.0.4
+    helm.sh/chart: nextcloud-9.4.7
+  name: nextcloud
+spec:
+  ports:
+  - name: http
+    port: 8080
+    protocol: TCP
+    targetPort: 80
+  selector:
+    app.kubernetes.io/component: app
+    app.kubernetes.io/instance: nextcloud
+    app.kubernetes.io/name: nextcloud
+  type: ClusterIP
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  annotations:
+    helm.sh/resource-policy: keep
+  labels:
+    app.kubernetes.io/component: app
+    app.kubernetes.io/instance: nextcloud
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: nextcloud
+    app.kubernetes.io/version: 35.0.4
+    helm.sh/chart: nextcloud-9.4.7
+  name: nextcloud-nextcloud
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: rook-ceph-block-enterprise-retain
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    secret.reloader.stakater.com/reload: nextcloud-mariadb,nextcloud-oidc,nextcloud-files
+  labels:
+    app.kubernetes.io/component: app
+    app.kubernetes.io/instance: nextcloud
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: nextcloud
+    app.kubernetes.io/version: 35.0.4
+    helm.sh/chart: nextcloud-9.4.7
+  name: nextcloud
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: app
+      app.kubernetes.io/instance: nextcloud
+      app.kubernetes.io/name: nextcloud
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      annotations:
+        hooks-hash: 1b0cff080caa262e91b57fa7b0573997c278d7d96d264307bf0ee292e2d2b5f5
+        nextcloud-config-hash: bb282a1fcf844497d2998b8d476197cdda3978d89f14ece239c1fcd4532815ea
+        php-config-hash: deda0a7e6c01009da1bbffc4c65a6ecca39b2b0d3a35f708a5875bd41ffd09c7
+      labels:
+        app.kubernetes.io/component: app
+        app.kubernetes.io/instance: nextcloud
+        app.kubernetes.io/name: nextcloud
+    spec:
+      containers:
+      - env:
+        - name: MYSQL_HOST
+          value: mariadb-primary.mariadb.svc.cluster.local
+        - name: MYSQL_DATABASE
+          value: nextcloud
+        - name: MYSQL_USER
+          valueFrom:
+            secretKeyRef:
+              key: username
+              name: nextcloud-mariadb
+        - name: MYSQL_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: password
+              name: nextcloud-mariadb
+        - name: DATABASE_URL
+          value: mysql://$(MYSQL_USER):$(MYSQL_PASSWORD)@$(MYSQL_HOST)/$(MYSQL_DATABASE)
+        - name: REDIS_URL
+          value: redis://:$(REDIS_HOST_PASSWORD)@$(REDIS_HOST):$(REDIS_HOST_PORT)
+        - name: NEXTCLOUD_ADMIN_USER
+          valueFrom:
+            secretKeyRef:
+              key: username
+              name: nextcloud-admin
+        - name: NEXTCLOUD_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: password
+              name: nextcloud-admin
+        - name: NEXTCLOUD_TRUSTED_DOMAINS
+          value: nextcloud.staging.timourhomelab.org
+        - name: OPENMETRICS_ALLOWED_CLIENTS
+          value: 127.0.0.1,10.244.0.0/16
+        - name: NEXTCLOUD_DATA_DIR
+          value: /var/www/html/data
+        - name: OBJECTSTORE_S3_SSL
+          value: "true"
+        - name: OBJECTSTORE_S3_USEPATH_STYLE
+          value: "true"
+        - name: OBJECTSTORE_S3_AUTOCREATE
+          value: "false"
+        - name: OBJECTSTORE_S3_REGION
+          value: us-east-1
+        - name: OBJECTSTORE_S3_PORT
+          value: "7443"
+        - name: OBJECTSTORE_S3_STORAGE_CLASS
+          value: STANDARD
+        - name: OBJECTSTORE_S3_HOST
+          value: aoostar.timourhomelab.org
+        - name: OBJECTSTORE_S3_BUCKET
+          value: nextcloud-files
+        - name: OBJECTSTORE_S3_KEY
+          valueFrom:
+            secretKeyRef:
+              key: AWS_ACCESS_KEY_ID
+              name: nextcloud-files
+        - name: OBJECTSTORE_S3_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: AWS_SECRET_ACCESS_KEY
+              name: nextcloud-files
+        - name: OBJECTSTORE_S3_SSE_C_KEY
+          value: ""
+        - name: NEXTCLOUD_INIT_HTACCESS
+          value: "true"
+        - name: PHP_UPLOAD_LIMIT
+          value: 10G
+        - name: APACHE_BODY_LIMIT
+          value: "0"
+        - name: OIDC_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: clientSecret
+              name: nextcloud-oidc
+        - name: OIDC_DISCOVERY_URI
+          valueFrom:
+            secretKeyRef:
+              key: discoveryUri
+              name: nextcloud-oidc
+        image: docker.io/library/nextcloud:35.0.4-apache@sha256:8c1f902eaa3790823facb734357a6697d606ef483a19a9db2b4999635085cfe1
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 60
+          httpGet:
+            httpHeaders:
+            - name: Host
+              value: nextcloud.staging.timourhomelab.org
+            path: /status.php
+            port: 80
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 5
+        name: nextcloud
+        ports:
+        - containerPort: 80
+          name: http
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            httpHeaders:
+            - name: Host
+              value: nextcloud.staging.timourhomelab.org
+            path: /status.php
+            port: 80
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 5
+        resources:
+          limits:
+            cpu: "2"
+            memory: 2Gi
+          requests:
+            cpu: 200m
+            memory: 512Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        startupProbe:
+          failureThreshold: 90
+          httpGet:
+            httpHeaders:
+            - name: Host
+              value: nextcloud.staging.timourhomelab.org
+            path: /status.php
+            port: 80
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 5
+        volumeMounts:
+        - mountPath: /var/www/
+          name: nextcloud-main
+          subPath: root
+        - mountPath: /var/www/html
+          name: nextcloud-main
+          subPath: html
+        - mountPath: /var/www/html/data
+          name: nextcloud-main
+          subPath: data
+        - mountPath: /var/www/html/config
+          name: nextcloud-main
+          subPath: config
+        - mountPath: /var/www/html/custom_apps
+          name: nextcloud-main
+          subPath: custom_apps
+        - mountPath: /var/www/tmp
+          name: nextcloud-main
+          subPath: tmp
+        - mountPath: /var/www/html/themes
+          name: nextcloud-main
+          subPath: themes
+        - mountPath: /var/www/html/config/address.config.php
+          name: nextcloud-config
+          subPath: address.config.php
+        - mountPath: /var/www/html/config/homelab.config.php
+          name: nextcloud-config
+          subPath: homelab.config.php
+        - mountPath: /var/www/html/config/.htaccess
+          name: nextcloud-config
+          subPath: .htaccess
+        - mountPath: /var/www/html/config/apache-pretty-urls.config.php
+          name: nextcloud-config
+          subPath: apache-pretty-urls.config.php
+        - mountPath: /var/www/html/config/apcu.config.php
+          name: nextcloud-config
+          subPath: apcu.config.php
+        - mountPath: /var/www/html/config/apps.config.php
+          name: nextcloud-config
+          subPath: apps.config.php
+        - mountPath: /var/www/html/config/autoconfig.php
+          name: nextcloud-config
+          subPath: autoconfig.php
+        - mountPath: /var/www/html/config/helm-metrics.config.php
+          name: nextcloud-config
+          subPath: helm-metrics.config.php
+        - mountPath: /var/www/html/config/redis.config.php
+          name: nextcloud-config
+          subPath: redis.config.php
+        - mountPath: /var/www/html/config/reverse-proxy.config.php
+          name: nextcloud-config
+          subPath: reverse-proxy.config.php
+        - mountPath: /var/www/html/config/s3.config.php
+          name: nextcloud-config
+          subPath: s3.config.php
+        - mountPath: /var/www/html/config/smtp.config.php
+          name: nextcloud-config
+          subPath: smtp.config.php
+        - mountPath: /var/www/html/config/swift.config.php
+          name: nextcloud-config
+          subPath: swift.config.php
+        - mountPath: /var/www/html/config/upgrade-disable-web.config.php
+          name: nextcloud-config
+          subPath: upgrade-disable-web.config.php
+        - mountPath: /etc/mariadb
+          name: mariadb-ca
+          readOnly: true
+        - mountPath: /usr/local/etc/php/conf.d/redis-session.ini
+          name: nextcloud-phpconfig
+          subPath: redis-session.ini
+        - mountPath: /docker-entrypoint-hooks.d/before-starting/helm.sh
+          name: nextcloud-hooks
+          readOnly: true
+          subPath: before-starting.sh
+      - command:
+        - /bin/sh
+        - -c
+        - while true; do sleep 300; php -f /var/www/html/cron.php; done
+        env:
+        - name: MYSQL_HOST
+          value: mariadb-primary.mariadb.svc.cluster.local
+        - name: MYSQL_DATABASE
+          value: nextcloud
+        - name: MYSQL_USER
+          valueFrom:
+            secretKeyRef:
+              key: username
+              name: nextcloud-mariadb
+        - name: MYSQL_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: password
+              name: nextcloud-mariadb
+        - name: DATABASE_URL
+          value: mysql://$(MYSQL_USER):$(MYSQL_PASSWORD)@$(MYSQL_HOST)/$(MYSQL_DATABASE)
+        - name: REDIS_URL
+          value: redis://:$(REDIS_HOST_PASSWORD)@$(REDIS_HOST):$(REDIS_HOST_PORT)
+        - name: NEXTCLOUD_ADMIN_USER
+          valueFrom:
+            secretKeyRef:
+              key: username
+              name: nextcloud-admin
+        - name: NEXTCLOUD_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: password
+              name: nextcloud-admin
+        - name: NEXTCLOUD_TRUSTED_DOMAINS
+          value: nextcloud.staging.timourhomelab.org
+        - name: OPENMETRICS_ALLOWED_CLIENTS
+          value: 127.0.0.1,10.244.0.0/16
+        - name: NEXTCLOUD_DATA_DIR
+          value: /var/www/html/data
+        - name: OBJECTSTORE_S3_SSL
+          value: "true"
+        - name: OBJECTSTORE_S3_USEPATH_STYLE
+          value: "true"
+        - name: OBJECTSTORE_S3_AUTOCREATE
+          value: "false"
+        - name: OBJECTSTORE_S3_REGION
+          value: us-east-1
+        - name: OBJECTSTORE_S3_PORT
+          value: "7443"
+        - name: OBJECTSTORE_S3_STORAGE_CLASS
+          value: STANDARD
+        - name: OBJECTSTORE_S3_HOST
+          value: aoostar.timourhomelab.org
+        - name: OBJECTSTORE_S3_BUCKET
+          value: nextcloud-files
+        - name: OBJECTSTORE_S3_KEY
+          valueFrom:
+            secretKeyRef:
+              key: AWS_ACCESS_KEY_ID
+              name: nextcloud-files
+        - name: OBJECTSTORE_S3_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: AWS_SECRET_ACCESS_KEY
+              name: nextcloud-files
+        - name: OBJECTSTORE_S3_SSE_C_KEY
+          value: ""
+        - name: NEXTCLOUD_INIT_HTACCESS
+          value: "true"
+        - name: PHP_UPLOAD_LIMIT
+          value: 10G
+        - name: APACHE_BODY_LIMIT
+          value: "0"
+        - name: OIDC_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: clientSecret
+              name: nextcloud-oidc
+        - name: OIDC_DISCOVERY_URI
+          valueFrom:
+            secretKeyRef:
+              key: discoveryUri
+              name: nextcloud-oidc
+        image: docker.io/library/nextcloud:35.0.4-apache@sha256:8c1f902eaa3790823facb734357a6697d606ef483a19a9db2b4999635085cfe1
+        imagePullPolicy: IfNotPresent
+        name: nextcloud-cron
+        resources:
+          limits:
+            memory: 512Mi
+          requests:
+            cpu: 20m
+            memory: 64Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - mountPath: /var/www/
+          name: nextcloud-main
+          subPath: root
+        - mountPath: /var/www/html
+          name: nextcloud-main
+          subPath: html
+        - mountPath: /var/www/html/data
+          name: nextcloud-main
+          subPath: data
+        - mountPath: /var/www/html/config
+          name: nextcloud-main
+          subPath: config
+        - mountPath: /var/www/html/custom_apps
+          name: nextcloud-main
+          subPath: custom_apps
+        - mountPath: /var/www/tmp
+          name: nextcloud-main
+          subPath: tmp
+        - mountPath: /var/www/html/themes
+          name: nextcloud-main
+          subPath: themes
+        - mountPath: /var/www/html/config/address.config.php
+          name: nextcloud-config
+          subPath: address.config.php
+        - mountPath: /var/www/html/config/homelab.config.php
+          name: nextcloud-config
+          subPath: homelab.config.php
+        - mountPath: /var/www/html/config/.htaccess
+          name: nextcloud-config
+          subPath: .htaccess
+        - mountPath: /var/www/html/config/apache-pretty-urls.config.php
+          name: nextcloud-config
+          subPath: apache-pretty-urls.config.php
+        - mountPath: /var/www/html/config/apcu.config.php
+          name: nextcloud-config
+          subPath: apcu.config.php
+        - mountPath: /var/www/html/config/apps.config.php
+          name: nextcloud-config
+          subPath: apps.config.php
+        - mountPath: /var/www/html/config/autoconfig.php
+          name: nextcloud-config
+          subPath: autoconfig.php
+        - mountPath: /var/www/html/config/helm-metrics.config.php
+          name: nextcloud-config
+          subPath: helm-metrics.config.php
+        - mountPath: /var/www/html/config/redis.config.php
+          name: nextcloud-config
+          subPath: redis.config.php
+        - mountPath: /var/www/html/config/reverse-proxy.config.php
+          name: nextcloud-config
+          subPath: reverse-proxy.config.php
+        - mountPath: /var/www/html/config/s3.config.php
+          name: nextcloud-config
+          subPath: s3.config.php
+        - mountPath: /var/www/html/config/smtp.config.php
+          name: nextcloud-config
+          subPath: smtp.config.php
+        - mountPath: /var/www/html/config/swift.config.php
+          name: nextcloud-config
+          subPath: swift.config.php
+        - mountPath: /var/www/html/config/upgrade-disable-web.config.php
+          name: nextcloud-config
+          subPath: upgrade-disable-web.config.php
+        - mountPath: /etc/mariadb
+          name: mariadb-ca
+          readOnly: true
+        - mountPath: /usr/local/etc/php/conf.d/redis-session.ini
+          name: nextcloud-phpconfig
+          subPath: redis-session.ini
+      dnsConfig:
+        options: []
+      initContainers:
+      - command:
+        - php
+        - -r
+        - |
+          while (true) {
+            try {
+              new PDO('mysql:host=' . getenv('DB_HOST') . ';dbname=nextcloud', getenv('DB_USER'), getenv('DB_PASSWORD'),
+                [\Pdo\Mysql::ATTR_SSL_CA => '/etc/mariadb/ca.crt', PDO::ATTR_TIMEOUT => 5]);
+              exit(0);
+            } catch (PDOException $e) {
+              echo $e->getMessage(), PHP_EOL;
+              sleep(5);
+            }
+          }
+        env:
+        - name: DB_HOST
+          value: mariadb-primary.mariadb.svc.cluster.local
+        - name: DB_USER
+          valueFrom:
+            secretKeyRef:
+              key: username
+              name: nextcloud-mariadb
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: password
+              name: nextcloud-mariadb
+        image: docker.io/library/nextcloud:35.0.4-apache@sha256:8c1f902eaa3790823facb734357a6697d606ef483a19a9db2b4999635085cfe1
+        name: wait-for-database
+        resources:
+          limits:
+            memory: 128Mi
+          requests:
+            cpu: 10m
+            memory: 32Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - mountPath: /etc/mariadb
+          name: mariadb-ca
+          readOnly: true
+      securityContext:
+        fsGroup: 33
+        fsGroupChangePolicy: OnRootMismatch
+        runAsGroup: 33
+        runAsNonRoot: true
+        runAsUser: 33
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - name: nextcloud-main
+        persistentVolumeClaim:
+          claimName: nextcloud-nextcloud
+      - configMap:
+          name: nextcloud-config
+        name: nextcloud-config
+      - configMap:
+          name: nextcloud-phpconfig
+        name: nextcloud-phpconfig
+      - configMap:
+          defaultMode: 493
+          name: nextcloud-hooks
+        name: nextcloud-hooks
+      - name: mariadb-ca
+        secret:
+          items:
+          - key: ca.crt
+            path: ca.crt
+          secretName: nextcloud-mariadb
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: nextcloud-lock
+  namespace: nextcloud
+spec:
+  endpointSelector: {}
+  ingress:
+  - fromEndpoints:
+    - matchLabels:
+        io.kubernetes.pod.namespace: gateway
+  - fromEndpoints:
+    - matchLabels:
+        io.kubernetes.pod.namespace: nextcloud
+  - fromEndpoints:
+    - matchLabels:
+        io.kubernetes.pod.namespace: redis-operator-system
+    toPorts:
+    - ports:
+      - port: "6379"
+        protocol: TCP
+  - fromEndpoints:
+    - matchLabels:
+        app.kubernetes.io/name: prometheus
+        io.kubernetes.pod.namespace: monitoring
+    toPorts:
+    - ports:
+      - port: "80"
+        protocol: TCP
+      - port: "9121"
+        protocol: TCP
+  - fromEntities:
+    - host
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: nextcloud-admin
+  namespace: nextcloud
+spec:
+  data:
+  - remoteRef:
+      key: platform/nextcloud/admin-credentials
+      property: password
+    secretKey: password
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: openbao
+  target:
+    name: nextcloud-admin
+    template:
+      data:
+        username: admin
+      mergePolicy: Merge
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: nextcloud-mariadb
+  namespace: nextcloud
+spec:
+  data:
+  - remoteRef:
+      key: platform/nextcloud/mariadb-credentials
+      property: password
+    secretKey: password
+  - remoteRef:
+      key: platform/nextcloud/mariadb-ca
+      property: ca.crt
+    secretKey: ca.crt
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: openbao
+  target:
+    name: nextcloud-mariadb
+    template:
+      data:
+        username: nextcloud
+      mergePolicy: Merge
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: nextcloud-oidc
+  namespace: nextcloud
+spec:
+  data:
+  - remoteRef:
+      key: platform/keycloak/keycloak-nextcloud-client-secret
+      property: clientSecret
+    secretKey: clientSecret
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: openbao
+  target:
+    name: nextcloud-oidc
+    template:
+      data:
+        discoveryUri: https://iam.staging.timourhomelab.org/realms/plattform/.well-known/openid-configuration
+      mergePolicy: Merge
+---
+apiVersion: external-secrets.io/v1alpha1
+kind: PushSecret
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  name: nextcloud-admin-password
+  namespace: nextcloud
+spec:
+  data:
+  - match:
+      remoteRef:
+        property: password
+        remoteKey: platform/nextcloud/admin-credentials
+      secretKey: password
+  refreshInterval: 1h
+  secretStoreRefs:
+  - kind: ClusterSecretStore
+    name: openbao
+  selector:
+    generatorRef:
+      apiVersion: generators.external-secrets.io/v1alpha1
+      kind: ClusterGenerator
+      name: password
+  updatePolicy: IfNotExists
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    gethomepage.dev/description: Files, photos and calendar (VPN-only via NetBird)
+    gethomepage.dev/enabled: "true"
+    gethomepage.dev/group: Apps
+    gethomepage.dev/icon: nextcloud.png
+    gethomepage.dev/name: Nextcloud
+    gethomepage.dev/pod-selector: app.kubernetes.io/name=nextcloud
+  name: nextcloud
+  namespace: nextcloud
+spec:
+  hostnames:
+  - nextcloud.staging.timourhomelab.org
+  parentRefs:
+  - group: gateway.networking.k8s.io
+    kind: Gateway
+    name: envoy-gateway
+    namespace: gateway
+    sectionName: https
+  rules:
+  - filters:
+    - requestRedirect:
+        path:
+          replaceFullPath: /
+          type: ReplaceFullPath
+        statusCode: 302
+      type: RequestRedirect
+    matches:
+    - path:
+        type: PathPrefix
+        value: /metrics
+    - path:
+        type: PathPrefix
+        value: /index.php/metrics
+  - filters:
+    - requestRedirect:
+        path:
+          replaceFullPath: /remote.php/dav/
+          type: ReplaceFullPath
+        statusCode: 301
+      type: RequestRedirect
+    matches:
+    - path:
+        type: Exact
+        value: /.well-known/carddav
+    - path:
+        type: Exact
+        value: /.well-known/caldav
+  - backendRefs:
+    - name: nextcloud
+      port: 8080
+    matches:
+    - path:
+        type: PathPrefix
+        value: /
+    timeouts:
+      request: 1h
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  labels:
+    release: kube-prometheus-stack
+  name: nextcloud
+  namespace: nextcloud
+spec:
+  endpoints:
+  - interval: 60s
+    path: /metrics
+    port: http
+    scrapeTimeout: 20s
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: app
+      app.kubernetes.io/name: nextcloud
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  labels:
+    release: kube-prometheus-stack
+  name: redis-nextcloud
+  namespace: nextcloud
+spec:
+  endpoints:
+  - interval: 30s
+    port: redis-exporter
+  selector:
+    matchLabels:
+      app: redis-nextcloud
+      app.kubernetes.io/component: metrics
+---
+apiVersion: objectbucket.io/v1alpha1
+kind: ObjectBucketClaim
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+    argocd.argoproj.io/sync-wave: "-1"
+  name: nextcloud-files
+  namespace: nextcloud
+spec:
+  additionalConfig:
+    bucketOwner: nextcloud-files
+  bucketName: nextcloud-files
+  storageClassName: rook-ceph-bucket-retain
+---
+apiVersion: redis.redis.opstreelabs.in/v1beta2
+kind: Redis
+metadata:
+  name: redis-nextcloud
+  namespace: nextcloud
+spec:
+  kubernetesConfig:
+    image: quay.io/opstree/redis:v7.4.11@sha256:115d8e221b1459b9f2db7d927ed40318ffac4eb2cddb5702974bce92d32b7a51
+    imagePullPolicy: IfNotPresent
+    resources:
+      limits:
+        memory: 256Mi
+      requests:
+        cpu: 20m
+        memory: 64Mi
+  podSecurityContext:
+    fsGroup: 1000
+    runAsNonRoot: true
+    runAsUser: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  redisConfig:
+    additionalRedisConfig: redis-nextcloud-config
+  redisExporter:
+    enabled: true
+    image: quay.io/opstree/redis-exporter:v1.89.0@sha256:00a3628bdd3bb3423a15c5daefa328c471ee609798eed1744fe578c906d20cab
+    resources:
+      limits:
+        memory: 64Mi
+      requests:
+        cpu: 10m
+        memory: 32Mi
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+        - ALL
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+      - ALL
