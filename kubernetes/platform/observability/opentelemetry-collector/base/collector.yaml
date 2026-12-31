@@ -46,10 +46,12 @@ spec:
 
 
     processors:
-      batch:
-        timeout: 10s
-        send_batch_size: 1024
-        send_batch_max_size: 2048
+      # prometheus_remote_write has no sending_queue
+      queue_batch:
+        batch:
+          flush_timeout: 10s
+          min_size: 1024
+          max_size: 2048
 
       memory_limiter:
         limit_percentage: 80  # limit_mib 1400 lag über dem Container-Limit
@@ -132,7 +134,13 @@ spec:
           insecure: true
         sending_queue:
           enabled: true
-          queue_size: 1000
+          sizer: items
+          queue_size: 10000
+          batch:
+            enabled: true
+            flush_timeout: 10s
+            min_size: 1024
+            max_size: 2048
         retry_on_failure:
           enabled: true
           initial_interval: 1s
@@ -146,7 +154,13 @@ spec:
           insecure: true
         sending_queue:
           enabled: true
-          queue_size: 1000
+          sizer: items
+          queue_size: 10000
+          batch:
+            enabled: true
+            flush_timeout: 10s
+            min_size: 1024
+            max_size: 2048
         retry_on_failure:
           enabled: true
           initial_interval: 1s
@@ -157,8 +171,8 @@ spec:
         endpoint: http://prometheus-kube-prometheus-stack-prometheus-0.prometheus-operated.monitoring.svc:9090/api/v1/write
         headers:
           X-Scope-OrgID: talos-homelab
-        resource_to_telemetry_conversion:
-          enabled: true
+        resource_constant_labels:
+          included: ["*"]
         target_info:
           enabled: true
         retry_on_failure:
@@ -210,7 +224,6 @@ spec:
             - k8s_attributes
             - resource
             - attributes/redact
-            - batch
           exporters:
             - otlp_grpc/gateway
             - span_metrics
@@ -221,7 +234,7 @@ spec:
 
         logs:
           receivers: [otlp]
-          processors: [memory_limiter, k8s_attributes, resource, batch]
+          processors: [memory_limiter, k8s_attributes, resource]
           exporters: [otlp_http/loki]
 
         metrics:
@@ -231,7 +244,7 @@ spec:
             - memory_limiter
             - k8s_attributes
             - resource
-            - batch
+            - queue_batch
           exporters:
             - prometheus_remote_write
 
