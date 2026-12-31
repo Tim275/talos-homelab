@@ -1,0 +1,102 @@
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: MariaDB
+metadata:
+  name: mariadb
+  namespace: mariadb
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  image: docker.io/library/mariadb
+  priorityClassName: platform-critical
+  rootPasswordSecretKeyRef:
+    name: mariadb-root
+    key: password
+  galera:
+    enabled: true
+    sst: mariabackup
+    # mariabackup does not block, the donor keeps serving
+    availableWhenDonor: true
+    primary:
+      autoFailover: true
+    agent:
+      # kubernetesAuth needs a ClusterRoleBinding
+      basicAuth:
+        enabled: true
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+    initContainer:
+      image: ghcr.io/mariadb-operator/mariadb-operator
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+    recovery:
+      enabled: true
+    config:
+      reuseStorageVolume: true
+    providerOptions:
+      gcache.size: 256M
+      # the operator bootstraps, a second recovery loses the cluster UUID
+      pc.recovery: "false"
+  tls:
+    enabled: true
+    required: true
+    galeraSSTEnabled: true
+  updateStrategy:
+    type: ReplicasFirstPrimaryLast
+    autoUpdateDataPlane: true
+    mariadbAutoUpgradeEnabled: true
+  # a joining node copies the whole database before it is live
+  startupProbe:
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 60
+  podDisruptionBudget:
+    maxUnavailable: 1
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - topologyKey: topology.kubernetes.io/zone
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: mariadb
+              app.kubernetes.io/instance: mariadb
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+    fsGroup: 999
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+  myCnf: |
+    [mariadb]
+    bind-address=*
+    default_storage_engine=InnoDB
+    binlog_format=row
+    innodb_autoinc_lock_mode=2
+    transaction_isolation=READ-COMMITTED
+    innodb_buffer_pool_size=256M
+    max_allowed_packet=64M
+  metrics:
+    enabled: true
+    exporter:
+      image: quay.io/prometheus/mysqld-exporter
+      podSecurityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+    serviceMonitor:
+      prometheusRelease: kube-prometheus-stack
+      interval: 30s
+      scrapeTimeout: 10s
