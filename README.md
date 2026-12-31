@@ -209,6 +209,11 @@ Held together using Proxmox VE, OpenTofu, Talos Linux, Kubernetes, Argo CD and c
         <td>HA PostgreSQL with backups and connection pooling.</td>
     </tr>
     <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/mariadb.png"></td>
+        <td><a href="https://github.com/mariadb-operator/mariadb-operator">MariaDB</a></td>
+        <td>Galera cluster with hourly backups and a daily restore test.</td>
+    </tr>
+    <tr>
         <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/kafka.png"></td>
         <td><a href="https://strimzi.io/">Strimzi</a></td>
         <td>Apache Kafka in KRaft mode.</td>

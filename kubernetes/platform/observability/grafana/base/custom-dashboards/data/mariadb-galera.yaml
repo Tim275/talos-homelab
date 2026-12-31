@@ -1,0 +1,41 @@
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+metadata:
+  name: mariadb-galera
+  namespace: grafana
+spec:
+  uid: mariadb-galera
+  instanceSelector:
+    matchLabels:
+      app: grafana
+  allowCrossNamespaceImport: true
+  folder: Data
+  json: |
+    {
+      "title": "MariaDB — Galera",
+      "uid": "mariadb-galera",
+      "tags": ["data", "mariadb"],
+      "timezone": "browser",
+      "schemaVersion": 39,
+      "refresh": "30s",
+      "time": {"from": "now-6h", "to": "now"},
+      "templating": {"list": []},
+      "panels": [
+        {"id": 1, "type": "stat", "title": "Nodes in the cluster", "gridPos": {"x": 0, "y": 0, "w": 4, "h": 4}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "min(mysql_global_status_wsrep_cluster_size{namespace=\"mariadb\"})"}], "fieldConfig": {"defaults": {"thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "orange", "value": 2}, {"color": "green", "value": 3}]}}}},
+        {"id": 2, "type": "stat", "title": "Nodes synced", "gridPos": {"x": 4, "y": 0, "w": 4, "h": 4}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "count(mysql_global_status_wsrep_local_state{namespace=\"mariadb\"} == 4) or vector(0)"}], "fieldConfig": {"defaults": {"thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "orange", "value": 2}, {"color": "green", "value": 3}]}}}},
+        {"id": 3, "type": "stat", "title": "Queries", "gridPos": {"x": 8, "y": 0, "w": 4, "h": 4}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "sum(rate(mysql_global_status_questions{namespace=\"mariadb\"}[5m]))"}], "fieldConfig": {"defaults": {"unit": "reqps"}}},
+        {"id": 4, "type": "stat", "title": "Connections", "gridPos": {"x": 12, "y": 0, "w": 4, "h": 4}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "sum(mysql_global_status_threads_connected{namespace=\"mariadb\"})"}], "fieldConfig": {"defaults": {}}},
+        {"id": 5, "type": "stat", "title": "Last backup", "gridPos": {"x": 16, "y": 0, "w": 4, "h": 4}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "time() - max(kube_job_status_completion_time{namespace=\"mariadb\",job_name=~\"mariadb-backup-.+\"})"}], "fieldConfig": {"defaults": {"unit": "s", "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 7200}, {"color": "red", "value": 10800}]}}}},
+        {"id": 6, "type": "stat", "title": "Last restore test", "gridPos": {"x": 20, "y": 0, "w": 4, "h": 4}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "time() - max(kube_cronjob_status_last_successful_time{namespace=\"mariadb\",cronjob=\"mariadb-dr-verify\"})"}], "fieldConfig": {"defaults": {"unit": "s", "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 90000}, {"color": "red", "value": 97200}]}}}},
+        {"id": 7, "type": "timeseries", "title": "Queries per node", "gridPos": {"x": 0, "y": 4, "w": 12, "h": 8}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "sum by (target) (rate(mysql_global_status_questions{namespace=\"mariadb\"}[5m]))", "legendFormat": "{{target}}"}], "fieldConfig": {"defaults": {"unit": "reqps"}}},
+        {"id": 8, "type": "timeseries", "title": "Connections per node", "gridPos": {"x": 12, "y": 4, "w": 12, "h": 8}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "max by (target) (mysql_global_status_threads_connected{namespace=\"mariadb\"})", "legendFormat": "{{target}}"}], "fieldConfig": {"defaults": {}}},
+        {"id": 9, "type": "timeseries", "title": "Replicated writes", "gridPos": {"x": 0, "y": 12, "w": 12, "h": 8}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "sum by (target) (rate(mysql_global_status_wsrep_replicated_bytes{namespace=\"mariadb\"}[5m]))", "legendFormat": "{{target}}"}], "fieldConfig": {"defaults": {"unit": "Bps"}}},
+        {"id": 10, "type": "timeseries", "title": "Paused by flow control", "gridPos": {"x": 12, "y": 12, "w": 12, "h": 8}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "max by (target) (mysql_global_status_wsrep_flow_control_paused{namespace=\"mariadb\"})", "legendFormat": "{{target}}"}], "fieldConfig": {"defaults": {"unit": "percentunit"}}},
+        {"id": 11, "type": "timeseries", "title": "Receive queue", "gridPos": {"x": 0, "y": 20, "w": 12, "h": 8}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "max by (target) (mysql_global_status_wsrep_local_recv_queue_avg{namespace=\"mariadb\"})", "legendFormat": "{{target}}"}], "fieldConfig": {"defaults": {}}},
+        {"id": 12, "type": "timeseries", "title": "Write conflicts", "gridPos": {"x": 12, "y": 20, "w": 12, "h": 8}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "sum by (target) (rate(mysql_global_status_wsrep_local_cert_failures{namespace=\"mariadb\"}[5m]))", "legendFormat": "{{target}} rejected"}, {"refId": "B", "expr": "sum by (target) (rate(mysql_global_status_wsrep_local_bf_aborts{namespace=\"mariadb\"}[5m]))", "legendFormat": "{{target}} aborted"}], "fieldConfig": {"defaults": {"unit": "ops"}}},
+        {"id": 13, "type": "timeseries", "title": "Buffer pool hit ratio", "gridPos": {"x": 0, "y": 28, "w": 12, "h": 8}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "1 - sum by (target) (rate(mysql_global_status_innodb_buffer_pool_reads{namespace=\"mariadb\"}[5m])) / clamp_min(sum by (target) (rate(mysql_global_status_innodb_buffer_pool_read_requests{namespace=\"mariadb\"}[5m])), 0.001)", "legendFormat": "{{target}}"}], "fieldConfig": {"defaults": {"unit": "percentunit"}}},
+        {"id": 14, "type": "timeseries", "title": "Memory", "gridPos": {"x": 12, "y": 28, "w": 12, "h": 8}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "sum by (pod) (container_memory_working_set_bytes{namespace=\"mariadb\",container=\"mariadb\"})", "legendFormat": "{{pod}}"}, {"refId": "B", "expr": "max(kube_pod_container_resource_limits{namespace=\"mariadb\",container=\"mariadb\",resource=\"memory\"})", "legendFormat": "limit"}], "fieldConfig": {"defaults": {"unit": "bytes"}}},
+        {"id": 15, "type": "timeseries", "title": "Volume used", "gridPos": {"x": 0, "y": 36, "w": 12, "h": 8}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "max by (persistentvolumeclaim) (kubelet_volume_stats_used_bytes{namespace=\"mariadb\",persistentvolumeclaim=~\"storage-mariadb-[0-9]+\"} / kubelet_volume_stats_capacity_bytes{namespace=\"mariadb\",persistentvolumeclaim=~\"storage-mariadb-[0-9]+\"})", "legendFormat": "{{persistentvolumeclaim}}"}], "fieldConfig": {"defaults": {"unit": "percentunit"}}},
+        {"id": 16, "type": "timeseries", "title": "Backup duration", "gridPos": {"x": 12, "y": 36, "w": 12, "h": 8}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "max by (job_name) (kube_job_status_completion_time{namespace=\"mariadb\",job_name=~\"mariadb-backup-.+\"} - kube_job_status_start_time{namespace=\"mariadb\",job_name=~\"mariadb-backup-.+\"})", "legendFormat": "{{job_name}}"}], "fieldConfig": {"defaults": {"unit": "s"}}}
+      ]
+    }

@@ -1,0 +1,187 @@
+rule_files:
+  - .rules.generated.yaml
+evaluation_interval: 1m
+tests:
+  # healthy
+  - interval: 1m
+    input_series:
+      - series: 'kube_statefulset_status_replicas_ready{namespace="mariadb",statefulset="mariadb"}'
+        values: '3x300'
+      - series: 'mysql_up{namespace="mariadb",target="mariadb-0"}'
+        values: '1x300'
+      - series: 'mysql_global_status_wsrep_ready{namespace="mariadb",target="mariadb-0"}'
+        values: '1x300'
+      - series: 'mysql_global_status_wsrep_cluster_size{namespace="mariadb",target="mariadb-0"}'
+        values: '3x300'
+      - series: 'mysql_galera_status_info{namespace="mariadb",target="mariadb-0",wsrep_cluster_state_uuid="4976c61c-04ea-11f2-b90a-2e9292bd4452"}'
+        values: '1x300'
+      - series: 'mysql_up{namespace="mariadb",target="mariadb-1"}'
+        values: '1x300'
+      - series: 'mysql_global_status_wsrep_ready{namespace="mariadb",target="mariadb-1"}'
+        values: '1x300'
+      - series: 'mysql_global_status_wsrep_cluster_size{namespace="mariadb",target="mariadb-1"}'
+        values: '3x300'
+      - series: 'mysql_galera_status_info{namespace="mariadb",target="mariadb-1",wsrep_cluster_state_uuid="4976c61c-04ea-11f2-b90a-2e9292bd4452"}'
+        values: '1x300'
+      - series: 'mysql_up{namespace="mariadb",target="mariadb-2"}'
+        values: '1x300'
+      - series: 'mysql_global_status_wsrep_ready{namespace="mariadb",target="mariadb-2"}'
+        values: '1x300'
+      - series: 'mysql_global_status_wsrep_cluster_size{namespace="mariadb",target="mariadb-2"}'
+        values: '3x300'
+      - series: 'mysql_galera_status_info{namespace="mariadb",target="mariadb-2",wsrep_cluster_state_uuid="4976c61c-04ea-11f2-b90a-2e9292bd4452"}'
+        values: '1x300'
+      - series: 'kube_job_status_completion_time{namespace="mariadb",job_name="mariadb-backup-20260101000000"}'
+        values: '0+60x300'
+    alert_rule_test:
+      - eval_time: 4h
+        alertname: MariaDBDown
+        exp_alerts: []
+      - eval_time: 4h
+        alertname: MariaDBClusterDegraded
+        exp_alerts: []
+      - eval_time: 4h
+        alertname: MariaDBBackupStale
+        exp_alerts: []
+  # all nodes down, last backup too old
+  - interval: 1m
+    input_series:
+      - series: 'kube_statefulset_status_replicas_ready{namespace="mariadb",statefulset="mariadb"}'
+        values: '3x10 0x290'
+      - series: 'kube_job_status_completion_time{namespace="mariadb",job_name="mariadb-backup-20260101000000"}'
+        values: '0x300'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: MariaDBDown
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: MariaDBDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: data
+              namespace: mariadb
+              statefulset: mariadb
+            exp_annotations:
+              dashboard_url: "/d/mariadb-galera"
+              summary: "MariaDB has no ready instance"
+              description: "All Galera nodes are down for 10m, Uptime Kuma cannot read or write. The operator restarts a full outage on its own within about 5 minutes."
+              action: "kubectl -n mariadb get mariadb,pods; kubectl -n mariadb describe mariadb mariadb (GaleraReady condition); operator logs."
+      - eval_time: 3h30m
+        alertname: MariaDBBackupStale
+        exp_alerts: []
+      - eval_time: 4h30m
+        alertname: MariaDBBackupStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: backup
+            exp_annotations:
+              dashboard_url: "/d/mariadb-galera"
+              summary: "No finished MariaDB backup for more than 3h"
+              description: "Backups run every hour, a restore would lose everything since the last one."
+              action: "kubectl -n mariadb get physicalbackup,jobs; kubectl -n mariadb logs job/<mariadb-backup-...> --all-containers"
+  # one node outside the cluster, no backup job at all
+  - interval: 1m
+    input_series:
+      - series: 'kube_statefulset_status_replicas_ready{namespace="mariadb",statefulset="mariadb"}'
+        values: '3x300'
+      - series: 'mysql_up{namespace="mariadb",target="mariadb-0"}'
+        values: '1x300'
+      - series: 'mysql_global_status_wsrep_ready{namespace="mariadb",target="mariadb-0"}'
+        values: '0x300'
+      - series: 'mysql_global_status_wsrep_cluster_size{namespace="mariadb",target="mariadb-0"}'
+        values: '3x300'
+      - series: 'mysql_galera_status_info{namespace="mariadb",target="mariadb-0",wsrep_cluster_state_uuid="4976c61c-04ea-11f2-b90a-2e9292bd4452"}'
+        values: '1x300'
+      - series: 'mysql_up{namespace="mariadb",target="mariadb-1"}'
+        values: '1x300'
+      - series: 'mysql_global_status_wsrep_ready{namespace="mariadb",target="mariadb-1"}'
+        values: '1x300'
+      - series: 'mysql_global_status_wsrep_cluster_size{namespace="mariadb",target="mariadb-1"}'
+        values: '3x300'
+      - series: 'mysql_galera_status_info{namespace="mariadb",target="mariadb-1",wsrep_cluster_state_uuid="4976c61c-04ea-11f2-b90a-2e9292bd4452"}'
+        values: '1x300'
+      - series: 'mysql_up{namespace="mariadb",target="mariadb-2"}'
+        values: '1x300'
+      - series: 'mysql_global_status_wsrep_ready{namespace="mariadb",target="mariadb-2"}'
+        values: '1x300'
+      - series: 'mysql_global_status_wsrep_cluster_size{namespace="mariadb",target="mariadb-2"}'
+        values: '3x300'
+      - series: 'mysql_galera_status_info{namespace="mariadb",target="mariadb-2",wsrep_cluster_state_uuid="4976c61c-04ea-11f2-b90a-2e9292bd4452"}'
+        values: '1x300'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MariaDBClusterDegraded
+        exp_alerts: []
+      - eval_time: 1h
+        alertname: MariaDBClusterDegraded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: data
+              target: mariadb-0
+            exp_annotations:
+              dashboard_url: "/d/mariadb-galera"
+              summary: "MariaDB node mariadb-0 is not in a healthy Galera cluster"
+              description: "For 30m fewer than 3 nodes in sync, or the cluster lost its state UUID and a restarted node cannot rejoin."
+              action: "kubectl -n mariadb get mariadb,pods -o wide; SHOW STATUS LIKE 'wsrep_%_uuid' on mariadb-0; zero UUID: spec.galera.recovery.forceClusterBootstrapInPod"
+      - eval_time: 2h
+        alertname: MariaDBBackupStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: backup
+              namespace: mariadb
+            exp_annotations:
+              dashboard_url: "/d/mariadb-galera"
+              summary: "No finished MariaDB backup for more than 3h"
+              description: "Backups run every hour, a restore would lose everything since the last one."
+              action: "kubectl -n mariadb get physicalbackup,jobs; kubectl -n mariadb logs job/<mariadb-backup-...> --all-containers"
+  # state UUID lost on two nodes: metric gone on one, zero on the other
+  - interval: 1m
+    input_series:
+      - series: 'mysql_up{namespace="mariadb",target="mariadb-0"}'
+        values: '1x300'
+      - series: 'mysql_global_status_wsrep_ready{namespace="mariadb",target="mariadb-0"}'
+        values: '1x300'
+      - series: 'mysql_global_status_wsrep_cluster_size{namespace="mariadb",target="mariadb-0"}'
+        values: '3x300'
+      - series: 'mysql_up{namespace="mariadb",target="mariadb-1"}'
+        values: '1x300'
+      - series: 'mysql_global_status_wsrep_ready{namespace="mariadb",target="mariadb-1"}'
+        values: '1x300'
+      - series: 'mysql_global_status_wsrep_cluster_size{namespace="mariadb",target="mariadb-1"}'
+        values: '3x300'
+      - series: 'mysql_up{namespace="mariadb",target="mariadb-2"}'
+        values: '1x300'
+      - series: 'mysql_global_status_wsrep_ready{namespace="mariadb",target="mariadb-2"}'
+        values: '1x300'
+      - series: 'mysql_global_status_wsrep_cluster_size{namespace="mariadb",target="mariadb-2"}'
+        values: '3x300'
+      - series: 'mysql_galera_status_info{namespace="mariadb",target="mariadb-0",wsrep_cluster_state_uuid="4976c61c-04ea-11f2-b90a-2e9292bd4452"}'
+        values: '1x300'
+      - series: 'mysql_galera_status_info{namespace="mariadb",target="mariadb-1",wsrep_cluster_state_uuid="00000000-0000-0000-0000-000000000000"}'
+        values: '1x300'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: MariaDBClusterDegraded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: data
+              target: mariadb-1
+            exp_annotations:
+              dashboard_url: "/d/mariadb-galera"
+              summary: "MariaDB node mariadb-1 is not in a healthy Galera cluster"
+              description: "For 30m fewer than 3 nodes in sync, or the cluster lost its state UUID and a restarted node cannot rejoin."
+              action: "kubectl -n mariadb get mariadb,pods -o wide; SHOW STATUS LIKE 'wsrep_%_uuid' on mariadb-1; zero UUID: spec.galera.recovery.forceClusterBootstrapInPod"
+          - exp_labels:
+              severity: warning
+              component: data
+              target: mariadb-2
+            exp_annotations:
+              dashboard_url: "/d/mariadb-galera"
+              summary: "MariaDB node mariadb-2 is not in a healthy Galera cluster"
+              description: "For 30m fewer than 3 nodes in sync, or the cluster lost its state UUID and a restarted node cannot rejoin."
+              action: "kubectl -n mariadb get mariadb,pods -o wide; SHOW STATUS LIKE 'wsrep_%_uuid' on mariadb-2; zero UUID: spec.galera.recovery.forceClusterBootstrapInPod"

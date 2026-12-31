@@ -1,0 +1,162 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mariadb-dr-verify
+  namespace: mariadb
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mariadb-dr-verify
+  namespace: mariadb
+rules:
+  - apiGroups: [k8s.mariadb.com]
+    resources: [mariadbs]
+    verbs: [create]
+  - apiGroups: [k8s.mariadb.com]
+    resources: [mariadbs]
+    resourceNames: [mariadb]
+    verbs: [get]
+  - apiGroups: [k8s.mariadb.com]
+    resources: [mariadbs]
+    resourceNames: [mariadb-restore]
+    verbs: [get, list, watch, delete]
+  - apiGroups: [k8s.mariadb.com]
+    resources: [databases]
+    verbs: [list]
+  - apiGroups: [""]
+    resources: [pods]
+    resourceNames: [mariadb-restore-0]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    resourceNames: [mariadb-restore-0]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mariadb-dr-verify
+  namespace: mariadb
+subjects:
+  - kind: ServiceAccount
+    name: mariadb-dr-verify
+    namespace: mariadb
+roleRef:
+  kind: Role
+  name: mariadb-dr-verify
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: mariadb-dr-verify
+  namespace: mariadb
+spec:
+  schedule: "0 5 * * *"
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      ttlSecondsAfterFinished: 86400
+      activeDeadlineSeconds: 3600
+      template:
+        spec:
+          serviceAccountName: mariadb-dr-verify
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            fsGroup: 65534
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: verify
+              image: docker.io/alpine/k8s
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+              command: [/bin/bash, -c]
+              args:
+                - |
+                  set -euo pipefail
+                  CR=mariadbs.k8s.mariadb.com
+                  IMAGE=$(kubectl get $CR mariadb -o jsonpath='{.spec.image}')
+                  DATABASES=$(kubectl get databases.k8s.mariadb.com -o jsonpath='{.items[*].spec.name}')
+                  [ -n "$IMAGE" ] && [ -n "$DATABASES" ]
+
+                  kubectl delete $CR mariadb-restore --ignore-not-found --cascade=foreground --timeout=10m
+                  trap 'kubectl delete $CR mariadb-restore --ignore-not-found --wait=false' EXIT
+
+                  START=$(date +%s)
+                  cat <<EOF | kubectl create -f -
+                  apiVersion: k8s.mariadb.com/v1alpha1
+                  kind: MariaDB
+                  metadata:
+                    name: mariadb-restore
+                  spec:
+                    image: $IMAGE
+                    rootPasswordSecretKeyRef:
+                      name: mariadb-root
+                      key: password
+                    bootstrapFrom:
+                      backupRef:
+                        name: mariadb-backup
+                        kind: PhysicalBackup
+                      restoreJob:
+                        resources:
+                          requests: { cpu: 50m, memory: 256Mi }
+                          limits: { memory: 512Mi }
+                    storage:
+                      size: 10Gi
+                      storageClassName: rook-ceph-block-enterprise
+                      pvcRetentionPolicy:
+                        whenDeleted: Delete
+                        whenScaled: Delete
+                    resources:
+                      requests: { cpu: 50m, memory: 256Mi }
+                      limits: { memory: 768Mi }
+                    podSecurityContext:
+                      runAsNonRoot: true
+                      runAsUser: 999
+                      runAsGroup: 999
+                      fsGroup: 999
+                      seccompProfile: { type: RuntimeDefault }
+                    securityContext:
+                      allowPrivilegeEscalation: false
+                      capabilities: { drop: [ALL] }
+                  EOF
+
+                  if ! kubectl wait $CR/mariadb-restore --for=condition=Ready --timeout=25m; then
+                    kubectl get $CR mariadb-restore -o jsonpath='{.status.conditions}'; echo
+                    kubectl get events --sort-by=.metadata.creationTimestamp | grep mariadb-restore | tail -15
+                    exit 1
+                  fi
+
+                  for DB in $DATABASES; do
+                    TABLES=$(kubectl exec mariadb-restore-0 -c mariadb -- bash -c \
+                      'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -uroot -N -e "USE \`$0\`; SELECT count(*) FROM information_schema.tables WHERE table_schema=\"$0\""' "$DB")
+                    kubectl exec mariadb-restore-0 -c mariadb -- bash -c \
+                      'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb-check -uroot --check --silent --databases "$0"' "$DB"
+                    echo "$DB: $TABLES tables"
+                  done
+                  echo "restore ok after $(($(date +%s) - START))s"
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              env:
+                - name: HOME
+                  value: /tmp
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - { name: tmp, emptyDir: { sizeLimit: 64Mi } }

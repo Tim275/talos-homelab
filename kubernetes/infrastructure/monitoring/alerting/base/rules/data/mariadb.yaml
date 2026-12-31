@@ -1,0 +1,61 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: data-mariadb
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: mariadb
+      interval: 1m
+      rules:
+        - alert: MariaDBDown
+          expr: |
+            (kube_statefulset_status_replicas_ready{namespace="mariadb", statefulset="mariadb"} == 0)
+            or
+            absent(kube_statefulset_status_replicas_ready{namespace="mariadb", statefulset="mariadb"})
+          for: 10m
+          labels:
+            severity: warning
+            component: data
+          annotations:
+            dashboard_url: "/d/mariadb-galera"
+            summary: "MariaDB has no ready instance"
+            description: "All Galera nodes are down for 10m, Uptime Kuma cannot read or write. The operator restarts a full outage on its own within about 5 minutes."
+            action: "kubectl -n mariadb get mariadb,pods; kubectl -n mariadb describe mariadb mariadb (GaleraReady condition); operator logs."
+
+        - alert: MariaDBClusterDegraded
+          expr: |
+            min by (target) (mysql_global_status_wsrep_cluster_size{namespace="mariadb"}) < 3
+            or
+            min by (target) (mysql_global_status_wsrep_ready{namespace="mariadb"}) == 0
+            or
+            max by (target) (mysql_up{namespace="mariadb"}) == 0
+            or
+            min by (target) (mysql_global_status_wsrep_ready{namespace="mariadb"}) == 1
+              unless on (target) mysql_galera_status_info{namespace="mariadb", wsrep_cluster_state_uuid!="00000000-0000-0000-0000-000000000000"}
+          for: 30m
+          labels:
+            severity: warning
+            component: data
+          annotations:
+            dashboard_url: "/d/mariadb-galera"
+            summary: "MariaDB node {{ $labels.target }} is not in a healthy Galera cluster"
+            description: "For 30m fewer than 3 nodes in sync, or the cluster lost its state UUID and a restarted node cannot rejoin."
+            action: "kubectl -n mariadb get mariadb,pods -o wide; SHOW STATUS LIKE 'wsrep_%_uuid' on {{ $labels.target }}; zero UUID: spec.galera.recovery.forceClusterBootstrapInPod"
+
+        # status of the CR reports aborted backups as success
+        - alert: MariaDBBackupStale
+          expr: |
+            (time() - max(kube_job_status_completion_time{namespace="mariadb", job_name=~"mariadb-backup-.+"}) > 10800)
+            or
+            absent(kube_job_status_completion_time{namespace="mariadb", job_name=~"mariadb-backup-.+"})
+          for: 1h
+          labels:
+            severity: warning
+            component: backup
+          annotations:
+            dashboard_url: "/d/mariadb-galera"
+            summary: "No finished MariaDB backup for more than 3h"
+            description: "Backups run every hour, a restore would lose everything since the last one."
+            action: "kubectl -n mariadb get physicalbackup,jobs; kubectl -n mariadb logs job/<mariadb-backup-...> --all-containers"
