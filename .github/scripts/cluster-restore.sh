@@ -146,39 +146,6 @@ else
 fi
 took Velero
 
-echo "== Elasticsearch"
-P=$(kubectl -n elastic-system get pod -l elasticsearch.k8s.elastic.co/cluster-name=production-cluster -o jsonpath='{.items[0].metadata.name}')
-es() {
-  printf 'user = "elastic:%s"\n' "$(kubectl -n elastic-system get secret production-cluster-es-elastic-user -o jsonpath='{.data.elastic}' | base64 -d)" \
-    | kubectl -n elastic-system exec -i "$P" -c elasticsearch -- curl -sSf -K - \
-      --cacert /usr/share/elasticsearch/config/http-certs/ca.crt -H 'Content-Type: application/json' "$@"
-}
-h=https://production-cluster-es-http.elastic-system.svc:9200
-u=$h/_snapshot/ceph-s3-snapshots
-cutms=$(( cuts * 1000 ))
-i=0
-until dry "Snapshot-Repo pruefen" || es "$u" >/dev/null; do
-  i=$((i + 1))
-  [ "$i" -le 90 ] || { echo "Snapshot-Repo ceph-s3-snapshots fehlt nach 15 min"; exit 1; }
-  sleep 10
-done
-snap=$(es "$u/_all?index_names=false" | jq -r --argjson t "$cutms" '[.snapshots[] | select(.state == "SUCCESS" and .start_time_in_millis < $t)]
-  | sort_by(.start_time_in_millis) | last | .snapshot // empty')
-[ -n "$snap" ] || { echo "kein ES-Snapshot vor $cut"; exit 1; }
-ds=$(es "$u/$snap" | jq -c '[.snapshots[0].data_streams[] | select(startswith("logs-"))]')
-live=$(es "$h/_data_stream/logs-*" | jq -r --argjson ds "$ds" '[.data_streams[].name | select(IN($ds[]))] | join(",")')
-echo "Snapshot $snap mit $(echo "$ds" | jq length) Datenstroemen; $(echo "$live" | jq -R 'split(",") | map(select(. != "")) | length') vorhandene werden ersetzt, Logs seit dem Neuaufbau bleiben nur in Loki"
-if ! dry "Anlegen sperren, Datenstroeme loeschen, ES-Restore $snap"; then
-  trap 'es -X PUT "$h/_cluster/settings" -d "{\"persistent\":{\"action.auto_create_index\":null}}" >/dev/null' EXIT
-  es -X PUT "$h/_cluster/settings" -d '{"persistent":{"action.auto_create_index":"false"}}' >/dev/null
-  [ -z "$live" ] || es -X DELETE "$h/_data_stream/$live" >/dev/null
-  es -X POST "$u/$snap/_restore?wait_for_completion=true" \
-    -d '{"indices": "logs-*", "include_global_state": false}' | jq -c '.snapshot.shards'
-  es -X PUT "$h/_cluster/settings" -d '{"persistent":{"action.auto_create_index":null}}' >/dev/null
-  trap - EXIT
-fi
-took Elasticsearch
-
 
 echo "== Harbor"
 if kubectl -n harbor get secret harbor-robot-drova-pull >/dev/null 2>&1; then echo "Robot-Secret vorhanden"; else

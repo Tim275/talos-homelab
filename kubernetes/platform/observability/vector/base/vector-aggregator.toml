@@ -286,77 +286,6 @@ if .service_name == "" { .service_name = "unknown" }
 if .namespace_suffix == "" { .namespace_suffix = "default" }
 '''
 
-# Sample logs to reduce volume (optional)
-# Vector semantics: rate = N keeps 1 out of every N events.
-# rate=100 silently dropped 99% of all logs (drova/lldap/spire never reached
-# ES or Loki). rate=1 keeps everything — the Hubble flood that motivated
-# sampling is now filtered at the agent (security verdicts only).
-[transforms.sample_logs]
-type = "sample"
-inputs = ["enrich_logs"]
-rate = 1
-key_field = ".kubernetes.pod"  # Sample per pod
-
-# ES bekommt nur Audit/Compliance-NS, Loki bekommt weiterhin alle Pod-Logs.
-# Spart ~70% ES-Storage + halbiert Index-Shards.
-[transforms.filter_sensitive_for_es]
-type = "filter"
-inputs = ["sample_logs"]
-# includes() statt ||-Kette — manche VRL-Parser lehnen ||-Zeilenfortsetzung in (...) ab.
-# Tetragon bewusst ausgeschlossen (info-level ~15GB) — bleibt 1:1 in Loki.
-# Re-include: || (exists(.kubernetes.pod_name) && starts_with(string!(.kubernetes.pod_name), "tetragon"))
-condition = '(exists(.kubernetes.pod_namespace) && includes(["drova","drova-prod","keycloak","lldap","argocd","cert-manager","kyverno","security","cilium-spire","cnpg-system","velero","gateway","netbird","n8n","kafka","cloudbeaver","audiobookshelf-prod","redis-operator-system"], .kubernetes.pod_namespace)) || (exists(.source) && .source == "kubernetes-audit") || (exists(.source) && .source == "hubble")'
-
-# ES-VOLUME-SCHUTZ: laute INFO-Quellen (kafka/n8n) auf 1/5 samplen.
-# WARN/CRITICAL + alle anderen NS bleiben 1:1 (exclude). Loki bekommt weiter alles.
-[transforms.sample_noisy_for_es]
-type = "sample"
-inputs = ["filter_sensitive_for_es"]
-rate = 5
-key_field = ".kubernetes.pod"
-exclude = '''
-.severity != "info" || !(exists(.kubernetes.pod_namespace) && includes(["kafka","n8n"], .kubernetes.pod_namespace))
-'''
-
-# ELASTICSEARCH SINK - DATA STREAMS + ECS (sensitive NS only)
-[sinks.elasticsearch]
-type = "elasticsearch"
-inputs = ["sample_noisy_for_es"]
-endpoints = ["https://production-cluster-es-http.elastic-system.svc:9200"]
-mode = "data_stream"  # ← DATA STREAMS! (automatic rollover)
-data_stream.type = "logs"
-data_stream.dataset = "{{ service_name }}.{{ severity }}"  # Uses .service_name for routing
-data_stream.namespace = "{{ namespace_suffix }}"  # ← ELASTIC BEST PRACTICE: Dynamic namespace!
-api_version = "v8"
-
-# Authentication
-[sinks.elasticsearch.auth]
-strategy = "basic"
-user = "vector_writer"
-password = "SECRET[k8s.elasticsearch_password]"
-
-[sinks.elasticsearch.tls]
-ca_file = "/etc/vector-secrets/elasticsearch_ca.crt"
-
-# Buffer configuration
-[sinks.elasticsearch.buffer]
-type = "disk"
-max_size = 268435488  # 256MB buffer
-when_full = "drop_newest"
-
-[sinks.elasticsearch.batch]
-max_bytes = 10485760  # 10MB batches
-timeout_secs = 10
-
-[sinks.elasticsearch.request]
-timeout_secs = 60
-retry_attempts = 3
-
-# LOKI SINK - Grafana log storage
-# Loki-Sink entfernt: Alloy liefert die Logs seit 2026-09-24.
-# Beide parallel trieben per_stream_rate_limit auf 133m samples/s.
-# sample_logs bleibt, der ES-Pfad haengt daran.
-
 [sources.internal_logs]
 type = "internal_logs"
 
@@ -367,7 +296,7 @@ encoding.codec = "json"
 target = "stdout"
 
 # Coraza has no metrics of its own — derive waf_coraza_detections_total from its
-# log lines. Additive branch off enrich_logs (a failure here can't touch ES/Loki).
+# log lines. Additive branch off enrich_logs.
 [transforms.coraza_extract]
 type = "remap"
 inputs = ["enrich_logs"]
