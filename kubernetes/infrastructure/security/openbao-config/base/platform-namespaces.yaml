@@ -79,6 +79,7 @@ spec:
       - system:serviceaccount:renovate-operator:eso
       - system:serviceaccount:sealed-secrets:eso
       - system:serviceaccount:trivy-system:eso
+      - system:serviceaccount:uptime-kuma:eso
       - system:serviceaccount:velero:eso
   tokenPolicies:
     - eso-platform-self
@@ -1359,6 +1360,12 @@ spec:
     path "kv/metadata/platform/uptime-kuma/mariadb-credentials" {
       capabilities = ["create", "read", "update"]
     }
+    path "kv/data/platform/uptime-kuma/mariadb-ca" {
+      capabilities = ["create", "read", "update"]
+    }
+    path "kv/metadata/platform/uptime-kuma/mariadb-ca" {
+      capabilities = ["create", "read", "update"]
+    }
     path "kv/data/platform/nextcloud/mariadb-credentials" {
       capabilities = ["create", "read", "update"]
     }
@@ -2127,6 +2134,71 @@ spec:
   name: system:serviceaccount:trivy-system:eso
   authEngineMountPath: jwt-operator
   entityName: eso-trivy-system
+---
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: Policy
+metadata:
+  name: eso-ns-uptime-kuma
+  namespace: openbao
+spec:
+  authentication:
+    path: jwt-operator
+    role: config-admin
+    serviceAccount:
+      name: openbao-config
+  connection:
+    address: https://openbao-active.openbao.svc.cluster.local:8200
+    tLSConfig:
+      tlsSecret:
+        name: openbao-tls-ca
+  type: acl
+  policy: |
+    path "kv/data/platform/uptime-kuma/mariadb-credentials" {
+      capabilities = ["read"]
+    }
+    path "kv/data/platform/uptime-kuma/mariadb-ca" {
+      capabilities = ["read"]
+    }
+---
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: Entity
+metadata:
+  name: eso-uptime-kuma
+  namespace: openbao
+spec:
+  authentication:
+    path: jwt-operator
+    role: config-admin
+    serviceAccount:
+      name: openbao-config
+  connection:
+    address: https://openbao-active.openbao.svc.cluster.local:8200
+    tLSConfig:
+      tlsSecret:
+        name: openbao-tls-ca
+  name: eso-uptime-kuma
+  policies:
+    - eso-ns-uptime-kuma
+---
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: EntityAlias
+metadata:
+  name: eso-uptime-kuma
+  namespace: openbao
+spec:
+  authentication:
+    path: jwt-operator
+    role: config-admin
+    serviceAccount:
+      name: openbao-config
+  connection:
+    address: https://openbao-active.openbao.svc.cluster.local:8200
+    tLSConfig:
+      tlsSecret:
+        name: openbao-tls-ca
+  name: system:serviceaccount:uptime-kuma:eso
+  authEngineMountPath: jwt-operator
+  entityName: eso-uptime-kuma
 ---
 apiVersion: redhatcop.redhat.io/v1alpha1
 kind: Policy
