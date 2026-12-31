@@ -1,0 +1,31 @@
+rule_files: [.rules.generated.yaml]
+evaluation_interval: 1m
+tests:
+  # slow but reachable fires, normal and down stay silent
+  - interval: 1m
+    input_series:
+      - series: 'probe_duration_seconds{job="blackbox-homelab", namespace="monitoring", type="public", instance="https://slow.example"}'
+        values: '0.1x10 3x40'
+      - series: 'probe_success{job="blackbox-homelab", namespace="monitoring", type="public", instance="https://slow.example"}'
+        values: '1x50'
+      - series: 'probe_duration_seconds{job="blackbox-homelab", namespace="monitoring", type="public", instance="https://normal.example"}'
+        values: '0.5x50'
+      - series: 'probe_success{job="blackbox-homelab", namespace="monitoring", type="public", instance="https://normal.example"}'
+        values: '1x50'
+      - series: 'probe_duration_seconds{job="blackbox-homelab", namespace="monitoring", type="public", instance="https://down.example"}'
+        values: '5x50'
+      - series: 'probe_success{job="blackbox-homelab", namespace="monitoring", type="public", instance="https://down.example"}'
+        values: '0x50'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HomelabPublicServiceSlow
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: HomelabPublicServiceSlow
+        exp_alerts:
+          - exp_labels: {severity: warning, component: ingress, job: blackbox-homelab, namespace: monitoring, type: public, instance: "https://slow.example"}
+            exp_annotations:
+              dashboard_url: "/d/blackbox-exporter?var-target=https://slow.example"
+              summary: "Homelab service slow: https://slow.example answers in 3s"
+              description: "Blackbox probe to https://slow.example succeeds but takes longer than 1s on average over 15min."
+              action: "Several services slow -> gateway, DNS or node load. One service slow -> its pods, database and traces in Tempo."
