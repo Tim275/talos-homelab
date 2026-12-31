@@ -87,6 +87,22 @@ spec:
             description: "Edge proxy seeing high upstream errors — backend services degraded, users see failures."
             action: "Find the failing upstream in the envoy-global dashboard; check that backend's pods/health + any recent deploy."
 
+        - alert: EnvoyGatewayConfigRejected
+          expr: |
+            (sum(increase(envoy_listener_manager_lds_update_rejected{namespace="gateway"}[15m])) or vector(0))
+            + (sum(increase(envoy_cluster_manager_cds_update_rejected{namespace="gateway"}[15m])) or vector(0))
+            + (sum(increase(envoy_http_rds_update_rejected{namespace="gateway"}[15m])) or vector(0))
+            > 0
+          keep_firing_for: 10h
+          labels:
+            severity: warning
+            component: network
+          annotations:
+            dashboard_url: "/d/envoy-global"
+            summary: "Envoy hat eine neue Gateway-Konfiguration abgelehnt"
+            description: "Der Proxy laeuft mit dem alten Stand weiter. Routen, Policies oder Zertifikate der letzten Aenderung wirken nicht, und nach einem Neustart des Proxys fehlt die abgelehnte Konfiguration ganz."
+            action: "kubectl -n gateway logs deploy/envoy-gateway --since=1h | grep -i -E 'nack|reject'; kubectl get gateway,httproute,securitypolicy,backendtrafficpolicy -A (Spalten ACCEPTED/PROGRAMMED); die letzte Aenderung zuruecknehmen."
+
         - alert: EnvoyEdgeSLOFastBurn
           expr: |
             ((1 - slo:edge_availability:ratio_rate1h) > 0.072)

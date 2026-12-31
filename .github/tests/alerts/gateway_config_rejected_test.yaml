@@ -1,0 +1,58 @@
+rule_files:
+  - .rules.generated.yaml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'envoy_listener_manager_lds_update_rejected{namespace="gateway",pod="envoy-a"}'
+        values: '0x30 1x700'
+      - series: 'envoy_cluster_manager_cds_update_rejected{namespace="gateway",pod="envoy-a"}'
+        values: '0x730'
+      - series: 'envoy_http_rds_update_rejected{namespace="gateway",pod="envoy-a",envoy_rds_route_config="gateway/envoy-gateway/https"}'
+        values: '0x730'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: EnvoyGatewayConfigRejected
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: EnvoyGatewayConfigRejected
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: network
+            exp_annotations:
+              dashboard_url: "/d/envoy-global"
+              summary: "Envoy hat eine neue Gateway-Konfiguration abgelehnt"
+              description: "Der Proxy laeuft mit dem alten Stand weiter. Routen, Policies oder Zertifikate der letzten Aenderung wirken nicht, und nach einem Neustart des Proxys fehlt die abgelehnte Konfiguration ganz."
+              action: "kubectl -n gateway logs deploy/envoy-gateway --since=1h | grep -i -E 'nack|reject'; kubectl get gateway,httproute,securitypolicy,backendtrafficpolicy -A (Spalten ACCEPTED/PROGRAMMED); die letzte Aenderung zuruecknehmen."
+      # haelt ueber die Nacht
+      - eval_time: 9h
+        alertname: EnvoyGatewayConfigRejected
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: network
+            exp_annotations:
+              dashboard_url: "/d/envoy-global"
+              summary: "Envoy hat eine neue Gateway-Konfiguration abgelehnt"
+              description: "Der Proxy laeuft mit dem alten Stand weiter. Routen, Policies oder Zertifikate der letzten Aenderung wirken nicht, und nach einem Neustart des Proxys fehlt die abgelehnte Konfiguration ganz."
+              action: "kubectl -n gateway logs deploy/envoy-gateway --since=1h | grep -i -E 'nack|reject'; kubectl get gateway,httproute,securitypolicy,backendtrafficpolicy -A (Spalten ACCEPTED/PROGRAMMED); die letzte Aenderung zuruecknehmen."
+      - eval_time: 12h
+        alertname: EnvoyGatewayConfigRejected
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'envoy_http_rds_update_rejected{namespace="gateway",pod="envoy-a",envoy_rds_route_config="gateway/envoy-gateway/https"}'
+        values: '0x10 2x60'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: EnvoyGatewayConfigRejected
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: network
+            exp_annotations:
+              dashboard_url: "/d/envoy-global"
+              summary: "Envoy hat eine neue Gateway-Konfiguration abgelehnt"
+              description: "Der Proxy laeuft mit dem alten Stand weiter. Routen, Policies oder Zertifikate der letzten Aenderung wirken nicht, und nach einem Neustart des Proxys fehlt die abgelehnte Konfiguration ganz."
+              action: "kubectl -n gateway logs deploy/envoy-gateway --since=1h | grep -i -E 'nack|reject'; kubectl get gateway,httproute,securitypolicy,backendtrafficpolicy -A (Spalten ACCEPTED/PROGRAMMED); die letzte Aenderung zuruecknehmen."

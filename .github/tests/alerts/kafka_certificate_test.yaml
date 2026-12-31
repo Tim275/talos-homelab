@@ -1,0 +1,30 @@
+rule_files:
+  - .rules.generated.yaml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      # 10 Tage Rest
+      - series: 'strimzi_certificate_expiration_timestamp_ms{cluster="drova-kafka",type="cluster-ca",resource_namespace="drova"}'
+        values: '864000000x130'
+      # 300 Tage Rest
+      - series: 'strimzi_certificate_expiration_timestamp_ms{cluster="drova-kafka",type="client-ca",resource_namespace="drova"}'
+        values: '25920000000x130'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: KafkaCertificateExpiring
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: KafkaCertificateExpiring
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: data
+              cluster: drova-kafka
+              type: cluster-ca
+              resource_namespace: drova
+            exp_annotations:
+              dashboard_url: "/d/strimzi-kafka"
+              summary: "Kafka-Zertifikat cluster-ca von drova-kafka laeuft in 9d 22h 0m 0s ab"
+              description: "Strimzi erneuert seine CA-Zertifikate 30 Tage vor Ablauf selbst. Unter 14 Tagen ist die Erneuerung ausgeblieben; nach dem Ablauf verbinden sich weder Broker noch Clients."
+              action: "kubectl -n kafka logs deploy/strimzi-cluster-operator --since=24h | grep -i -E 'cert|renew'; kubectl -n drova get kafka drova-kafka -o yaml (status.conditions); Erneuerung anstossen: Annotation strimzi.io/force-renew=true am CA-Secret."
