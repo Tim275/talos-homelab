@@ -30,3 +30,34 @@ while IFS=$'\t' read -r name ip have; do
     *) echo "$name meldet $now statt $v" >&2; exit 1 ;;
   esac
 done <"$RUNNER_TEMP/nodes.tsv"
+
+k=${KUBERNETES:-}
+[ -n "$k" ] || exit 0
+[[ $k =~ ^1\.[0-9]+\.[0-9]+$ ]] || { echo "Kubernetes-Version als 1.x.y angeben, nicht $k" >&2; exit 1; }
+want="v$k"
+live() {
+  kubectl get nodes -o json | jq -r '.items[].status.nodeInfo.kubeletVersion'
+  kubectl version -o json | jq -r .serverVersion.gitVersion
+}
+have=$(live | sort -uV)
+if [ "$have" = "$want" ]; then
+  echo "Kubernetes: $want, nichts zu tun"
+  exit 0
+fi
+if [ "$(printf '%s\n%s\n' "$have" "$want" | sort -V | tail -1)" != "$want" ]; then
+  echo "Kubernetes: $(echo "$have" | tail -1) ist neuer als $want" >&2
+  exit 1
+fi
+cp=$(kubectl get nodes -l node-role.kubernetes.io/control-plane -o json | jq -r '.items[0].status.addresses[] | select(.type == "InternalIP") | .address')
+echo "Kubernetes: $(echo "$have" | head -1) -> $want"
+if [ -z "${APPLY:-}" ]; then
+  talosctl -n "$cp" upgrade-k8s --to "$k" --dry-run
+  exit 0
+fi
+talosctl -n "$cp" upgrade-k8s --to "$k"
+kubectl wait node --all --for=condition=Ready --timeout=10m
+have=$(live | sort -uV)
+[ "$have" = "$want" ] || { echo "Kubernetes meldet $have statt $want" >&2; exit 1; }
+echo "Kubernetes: $want"
+repo=$(sed -n 's/^ *kubernetes_version *= *"\(v[0-9.]*\)".*/\1/p' tofu/stacks/cluster/talos_cluster.auto.tfvars)
+[ "$repo" = "$want" ] || echo "talos_cluster.auto.tfvars steht auf $repo: den Versions-PR jetzt mergen"
