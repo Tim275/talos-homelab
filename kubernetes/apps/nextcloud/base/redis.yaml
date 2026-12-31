@@ -1,0 +1,41 @@
+# cache and file locks, nothing to keep
+apiVersion: redis.redis.opstreelabs.in/v1beta2
+kind: Redis
+metadata:
+  name: redis-nextcloud
+  namespace: nextcloud
+spec:
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+  kubernetesConfig:
+    image: quay.io/opstree/redis
+    imagePullPolicy: IfNotPresent
+  redisConfig:
+    additionalRedisConfig: redis-nextcloud-config
+  redisExporter:
+    enabled: true
+    image: quay.io/opstree/redis-exporter
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redis-nextcloud-config
+  namespace: nextcloud
+data:
+  redis-additional.conf: |
+    save ""
+    maxmemory 192mb
+    # evicting a file lock would allow two writers
+    maxmemory-policy noeviction

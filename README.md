@@ -51,7 +51,7 @@ Held together using Proxmox VE, OpenTofu, Talos Linux, Kubernetes, Argo CD and c
     ├── argocd/              control plane: bootstrap (Argo CD itself, root), projects, clusters, applicationsets, crds
     ├── infrastructure/      what the cluster runs on: network, storage, security, monitoring, cluster
     ├── platform/            what teams and apps consume: identity, observability (dashboards, logs, traces), data, delivery, automation
-    ├── apps/                self-hosted services: forgejo, uptime-kuma, pgadmin, homepage, n8n, excalidraw
+    ├── apps/                self-hosted services: forgejo, nextcloud, uptime-kuma, pgadmin, homepage, n8n, excalidraw
     ├── customers/           orders, one Customer per file and environment
     └── tenants/             one namespace, one AppProject, own repository: drova
 ```
@@ -74,6 +74,11 @@ Held together using Proxmox VE, OpenTofu, Talos Linux, Kubernetes, Argo CD and c
         <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/forgejo.png"></td>
         <td><a href="https://forgejo.org/">Forgejo</a></td>
         <td>Self-hosted Git.</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/nextcloud.png"></td>
+        <td><a href="https://nextcloud.com/">Nextcloud</a></td>
+        <td>Files, photos and calendar. Files in S3, metadata in MariaDB.</td>
     </tr>
     <tr>
         <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/uptime-kuma.png"></td>

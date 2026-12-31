@@ -72,6 +72,7 @@ spec:
       - system:serviceaccount:monitoring:eso
       - system:serviceaccount:n8n:eso
       - system:serviceaccount:netbird:eso
+      - system:serviceaccount:nextcloud:eso
       - system:serviceaccount:openbao:eso
       - system:serviceaccount:pgadmin:eso
       - system:serviceaccount:postgres:eso
@@ -1094,6 +1095,12 @@ spec:
     path "kv/metadata/platform/keycloak/keycloak-harbor-client-secret" {
       capabilities = ["create", "read", "update"]
     }
+    path "kv/data/platform/keycloak/keycloak-nextcloud-client-secret" {
+      capabilities = ["create", "read", "update"]
+    }
+    path "kv/metadata/platform/keycloak/keycloak-nextcloud-client-secret" {
+      capabilities = ["create", "read", "update"]
+    }
     path "kv/data/platform/keycloak/keycloak-homepage-client-secret" {
       capabilities = ["create", "read", "update"]
     }
@@ -1358,6 +1365,18 @@ spec:
     path "kv/metadata/platform/uptime-kuma/mariadb-credentials" {
       capabilities = ["create", "read", "update"]
     }
+    path "kv/data/platform/nextcloud/mariadb-credentials" {
+      capabilities = ["create", "read", "update"]
+    }
+    path "kv/metadata/platform/nextcloud/mariadb-credentials" {
+      capabilities = ["create", "read", "update"]
+    }
+    path "kv/data/platform/nextcloud/mariadb-ca" {
+      capabilities = ["create", "read", "update"]
+    }
+    path "kv/metadata/platform/nextcloud/mariadb-ca" {
+      capabilities = ["create", "read", "update"]
+    }
 ---
 apiVersion: redhatcop.redhat.io/v1alpha1
 kind: Entity
@@ -1398,6 +1417,80 @@ spec:
   name: system:serviceaccount:mariadb:eso
   authEngineMountPath: jwt-operator
   entityName: eso-mariadb
+---
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: Policy
+metadata:
+  name: eso-ns-nextcloud
+  namespace: openbao
+spec:
+  authentication:
+    path: jwt-operator
+    role: config-admin
+    serviceAccount:
+      name: openbao-config
+  connection:
+    address: https://openbao-active.openbao.svc.cluster.local:8200
+    tLSConfig:
+      tlsSecret:
+        name: openbao-tls-ca
+  type: acl
+  policy: |
+    path "kv/data/platform/nextcloud/admin-credentials" {
+      capabilities = ["create", "read", "update"]
+    }
+    path "kv/metadata/platform/nextcloud/admin-credentials" {
+      capabilities = ["create", "read", "update"]
+    }
+    path "kv/data/platform/nextcloud/mariadb-credentials" {
+      capabilities = ["read"]
+    }
+    path "kv/data/platform/nextcloud/mariadb-ca" {
+      capabilities = ["read"]
+    }
+    path "kv/data/platform/keycloak/keycloak-nextcloud-client-secret" {
+      capabilities = ["read"]
+    }
+---
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: Entity
+metadata:
+  name: eso-nextcloud
+  namespace: openbao
+spec:
+  authentication:
+    path: jwt-operator
+    role: config-admin
+    serviceAccount:
+      name: openbao-config
+  connection:
+    address: https://openbao-active.openbao.svc.cluster.local:8200
+    tLSConfig:
+      tlsSecret:
+        name: openbao-tls-ca
+  name: eso-nextcloud
+  policies:
+    - eso-ns-nextcloud
+---
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: EntityAlias
+metadata:
+  name: eso-nextcloud
+  namespace: openbao
+spec:
+  authentication:
+    path: jwt-operator
+    role: config-admin
+    serviceAccount:
+      name: openbao-config
+  connection:
+    address: https://openbao-active.openbao.svc.cluster.local:8200
+    tLSConfig:
+      tlsSecret:
+        name: openbao-tls-ca
+  name: system:serviceaccount:nextcloud:eso
+  authEngineMountPath: jwt-operator
+  entityName: eso-nextcloud
 ---
 apiVersion: redhatcop.redhat.io/v1alpha1
 kind: Policy
