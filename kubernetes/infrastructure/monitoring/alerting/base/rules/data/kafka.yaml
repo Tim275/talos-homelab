@@ -70,4 +70,16 @@ spec:
             summary: "Kafka consumer lag >50k: {{ $labels.consumergroup }}"
             description: "Consumer group {{ $labels.consumergroup }} lagging {{ $value }} events — stuck or under-provisioned."
             action: "Check the consumer pods (scaled/stuck?); 'kafka-consumer-groups --describe'; scale or restart the consumer."
+
+        - alert: KafkaCertificateExpiring
+          expr: strimzi_certificate_expiration_timestamp_ms / 1000 - time() < 14 * 86400
+          for: 1h
+          labels:
+            severity: warning
+            component: data
+          annotations:
+            dashboard_url: "/d/strimzi-kafka"
+            summary: "Kafka-Zertifikat {{ $labels.type }} von {{ $labels.cluster }} laeuft in {{ $value | humanizeDuration }} ab"
+            description: "Strimzi erneuert seine CA-Zertifikate 30 Tage vor Ablauf selbst. Unter 14 Tagen ist die Erneuerung ausgeblieben; nach dem Ablauf verbinden sich weder Broker noch Clients."
+            action: "kubectl -n kafka logs deploy/strimzi-cluster-operator --since=24h | grep -i -E 'cert|renew'; kubectl -n {{ $labels.resource_namespace }} get kafka {{ $labels.cluster }} -o yaml (status.conditions); Erneuerung anstossen: Annotation strimzi.io/force-renew=true am CA-Secret."
 #

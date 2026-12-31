@@ -23,7 +23,7 @@ REQUIRED_ANNOTATIONS = ["summary"]
 REQUIRED_LABELS = ["severity"]
 VALID_SEVERITIES = {"critical", "warning", "info"}
 # neue Regel: alte streichen oder die Grenze bewusst anheben
-MAX_ALERTS = 150
+MAX_ALERTS = 152
 ALERTS_TREE = "kubernetes/infrastructure/monitoring/alerting/"
 LOCATION_WHITELIST: tuple[str, ...] = (
     # Recording-Rules + lokale Alerts des Edge-Prometheus — gehoeren zu einer
