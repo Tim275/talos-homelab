@@ -23,6 +23,7 @@ Checks:
 - only the AppProjects in ARGOCD_NAMESPACE_PROJECTS may deploy into the argocd namespace
 - a Prometheus or Alertmanager object in base/ names its own service, the operated one belongs to the chart
 - the namespace of every route carries the gateway-access label, the gateway accepts no other
+- a sync hook that reads the secret of an ObjectBucketClaim does not run in an earlier wave than the claim
 """
 import re
 import sys
@@ -439,6 +440,17 @@ def main(path: str) -> int:
             for dest in (d.get("spec") or {}).get("destinations") or []:
                 if dest.get("namespace") in ("argocd", "*"):
                     err(f.relative_to(repo), f"AppProject {d['metadata']['name']} may deploy into argocd, which is admin-level")
+
+    for comp in comps:
+        docs = [(f, d) for f in sorted(comp.rglob("*.yaml")) if "rendered" not in f.parts and "charts" not in f.parts for d in load(f) if isinstance(d, dict)]
+        notes = lambda d: (d.get("metadata") or {}).get("annotations") or {}
+        wave = lambda d: int(notes(d).get("argocd.argoproj.io/sync-wave", 0))
+        claims = {d["metadata"]["name"]: wave(d) for _, d in docs if d.get("kind") == "ObjectBucketClaim"}
+        for f, d in docs:
+            hook = str(notes(d).get("argocd.argoproj.io/hook", ""))
+            for name, claimed in claims.items():
+                if hook in ("Sync", "PreSync") and re.search(rf"'(?:name|secretName)': '{re.escape(name)}'", str(d.get("spec"))) and (hook == "PreSync" or wave(d) < claimed):
+                    err(f.relative_to(repo), f"hook {d['metadata']['name']} waits for the secret of ObjectBucketClaim {name}, which syncs later")
 
     job = repo / "tofu" / "modules" / "talos" / "inline-manifests" / "cilium-bootstrap.yaml"
     chart = root / "infrastructure" / "network" / "cilium" / "overlays" / "prod" / "kustomization.yaml"
