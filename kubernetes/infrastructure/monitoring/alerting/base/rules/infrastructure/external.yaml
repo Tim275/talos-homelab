@@ -65,4 +65,19 @@ spec:
             description: "Blackbox probe to {{ $labels.instance }} returned no valid HTTP response for >3min (refused/timeout/5xx)."
             action: "Public URL gives 530 but curl --resolve HOST:443:192.168.0.152 https://HOST/ works -> kubectl -n cloudflared get pods,logs. Otherwise check app pod + HTTPRoute + Envoy filter-chain."
 
+        - alert: HomelabPublicServiceSlow
+          expr: |
+            avg_over_time(probe_duration_seconds{job="blackbox-homelab"}[15m]) > 1
+            and
+            min_over_time(probe_success{job="blackbox-homelab"}[15m]) == 1
+          for: 10m
+          labels:
+            severity: warning
+            component: ingress
+          annotations:
+            dashboard_url: "/d/blackbox-exporter?var-target={{ $labels.instance }}"
+            summary: "Homelab service slow: {{ $labels.instance }} answers in {{ $value | humanizeDuration }}"
+            description: "Blackbox probe to {{ $labels.instance }} succeeds but takes longer than 1s on average over 15min."
+            action: "Several services slow -> gateway, DNS or node load. One service slow -> its pods, database and traces in Tempo."
+
 #
