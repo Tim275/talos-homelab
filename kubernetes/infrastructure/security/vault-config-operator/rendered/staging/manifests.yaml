@@ -12847,8 +12847,8 @@ spec:
                 minItems: 1
                 type: array
               targetNamespaces:
-                description: TargetNamespaces specifies how to retrieve the namespaces
-                  bound to this Vault role.
+                description: TargetNamespaces specifies how to bind Kubernetes namespaces
+                  to this Vault role.
                 properties:
                   targetNamespaceSelector:
                     description: TargetNamespaceSelector is a selector of namespaces
@@ -18087,6 +18087,10 @@ spec:
               allowSubdomains:
                 description: Specifies if clients can request certificates with CNs
                   that are subdomains of the CNs allowed by the other role options.
+                type: boolean
+              allowWildcardCertificates:
+                description: Allows the issuance of certificates with RFC 6125 wildcards
+                  in the CN field.
                 type: boolean
               allowedDomains:
                 description: Specifies the domains of the role. This is used with
@@ -23777,12 +23781,6 @@ spec:
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: controller-manager
-  namespace: vault-config-operator
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
   name: vault-config-operator-controller-manager
   namespace: vault-config-operator
 ---
@@ -23855,14 +23853,6 @@ rules:
   - get
   - list
   - patch
-  - watch
-- apiGroups:
-  - ""
-  resources:
-  - namespaces
-  verbs:
-  - get
-  - list
   - watch
 - apiGroups:
   - ""
@@ -24345,8 +24335,8 @@ metadata:
     app.kubernetes.io/instance: vault-config-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: vault-config-operator
-    app.kubernetes.io/version: v1.0.7
-    helm.sh/chart: vault-config-operator-v1.0.7
+    app.kubernetes.io/version: v1.0.8
+    helm.sh/chart: vault-config-operator-v1.0.8
   name: vault-config-operator
 spec:
   replicas: 1
@@ -24367,7 +24357,7 @@ spec:
         - --leader-elect
         command:
         - /manager
-        image: quay.io/redhat-cop/vault-config-operator:v1.0.7
+        image: quay.io/redhat-cop/vault-config-operator:v1.0.8
         imagePullPolicy: IfNotPresent
         livenessProbe:
           httpGet:
@@ -24546,8 +24536,8 @@ spec:
       - uicustomheaders
       - userpassauthengineusers
   validations:
-  - expression: '!has(oldObject.spec.name) && !has(object.spec.name) || has(oldObject.spec.name)
-      && has(object.spec.name) && object.spec.name == oldObject.spec.name'
+  - expression: '(has(oldObject.spec.name) ? oldObject.spec.name : "") == (has(object.spec.name)
+      ? object.spec.name : "")'
     message: spec.name cannot be updated
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -24638,8 +24628,8 @@ spec:
       - transitsecretenginekeys
       - userpassauthengineusers
   validations:
-  - expression: '!has(oldObject.spec.path) && !has(object.spec.path) || has(oldObject.spec.path)
-      && has(object.spec.path) && object.spec.path == oldObject.spec.path'
+  - expression: '(has(oldObject.spec.path) ? oldObject.spec.path : "") == (has(object.spec.path)
+      ? object.spec.path : "")'
     message: spec.path cannot be updated
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -25150,6 +25140,10 @@ spec:
   - expression: '(has(object.spec.targetNamespaces.targetNamespaceSelector) ? 1 :
       0) + (has(object.spec.targetNamespaces.targetNamespaces) ? 1 : 0) == 1'
     message: only one of TargetNamespaceSelector or TargetNamespaces can be specified
+  - expression: '!has(object.spec.targetNamespaces.targetNamespaceSelector) || !has(object.spec.targetNamespaces.targetNamespaceSelector.matchExpressions)
+      || size(object.spec.targetNamespaces.targetNamespaceSelector.matchExpressions)
+      == 0'
+    message: targetNamespaceSelector.matchExpressions are not supported
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
