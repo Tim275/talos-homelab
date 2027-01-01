@@ -1,0 +1,171 @@
+---
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: platform-ingress
+specs:
+  # probes, webhooks and metrics
+  - endpointSelector:
+      matchExpressions:
+        - key: io.kubernetes.pod.namespace
+          operator: In
+          values:
+            - arc-systems
+            - argo-rollouts
+            - cert-manager
+            - cnpg-system
+            - crossplane-system
+            - crossview
+            - external-dns
+            - external-secrets
+            - grafana
+            - istio-cni
+            - kafka
+            - keda
+            - kyverno
+            - monitoring-agents
+            - netbird
+            - redis-operator-system
+            - reloader
+            - restoretest-operator
+            - sail-operator
+            - sealed-secrets
+            - trivy-system
+            - vault-config-operator
+            - velero
+    ingress:
+      - fromEntities:
+          - host
+          - kube-apiserver
+      - fromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: monitoring
+              app.kubernetes.io/name: prometheus
+  - endpointSelector:
+      matchExpressions:
+        - key: app.kubernetes.io/name
+          operator: In
+          values:
+            - envoy-ratelimit
+            - gateway-helm
+            - harbor
+            - keycloak-operator
+            - kube-prometheus-stack-prometheus-operator
+            - metrics-server
+            - opentelemetry-operator
+            - prometheus-blackbox-exporter
+            - tetragon-operator
+            - vertical-pod-autoscaler
+    ingress:
+      - fromEntities:
+          - host
+          - kube-apiserver
+      - fromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: monitoring
+              app.kubernetes.io/name: prometheus
+  # traffic inside one namespace
+  - endpointSelector:
+      matchLabels:
+        io.kubernetes.pod.namespace: cnpg-system
+    ingress:
+      - fromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: cnpg-system
+  - endpointSelector:
+      matchLabels:
+        io.kubernetes.pod.namespace: crossplane-system
+    ingress:
+      - fromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: crossplane-system
+  - endpointSelector:
+      matchLabels:
+        io.kubernetes.pod.namespace: keda
+    ingress:
+      - fromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: keda
+  - endpointSelector:
+      matchLabels:
+        io.kubernetes.pod.namespace: monitoring-agents
+    ingress:
+      - fromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: monitoring-agents
+  - endpointSelector:
+      matchLabels:
+        io.kubernetes.pod.namespace: trivy-system
+    ingress:
+      - fromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: trivy-system
+  - endpointSelector:
+      matchLabels:
+        io.kubernetes.pod.namespace: gateway
+        app.kubernetes.io/name: envoy-ratelimit
+    ingress:
+      - fromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: gateway
+  - endpointSelector:
+      matchLabels:
+        io.kubernetes.pod.namespace: gateway
+        app.kubernetes.io/name: gateway-helm
+    ingress:
+      - fromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: gateway
+  # web interfaces and Harbor audit log
+  - endpointSelector:
+      matchLabels:
+        io.kubernetes.pod.namespace: grafana
+    ingress:
+      - fromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: grafana
+      - fromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: gateway
+        toPorts:
+          - ports:
+              - port: "3000"
+                protocol: TCP
+  - endpointSelector:
+      matchLabels:
+        io.kubernetes.pod.namespace: crossview
+    ingress:
+      - fromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: gateway
+        toPorts:
+          - ports:
+              - port: "3001"
+                protocol: TCP
+  - endpointSelector:
+      matchLabels:
+        io.kubernetes.pod.namespace: harbor
+        app.kubernetes.io/name: harbor
+    ingress:
+      - fromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: harbor
+      - fromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: gateway
+        toPorts:
+          - ports:
+              - port: "8080"
+                protocol: TCP
+  - endpointSelector:
+      matchLabels:
+        io.kubernetes.pod.namespace: monitoring-agents
+        app.kubernetes.io/name: alloy-collector
+    ingress:
+      - fromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: harbor
+        toPorts:
+          - ports:
+              - port: "1514"
+                protocol: TCP
