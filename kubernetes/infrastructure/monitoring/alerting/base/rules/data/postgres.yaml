@@ -11,7 +11,7 @@ spec:
       rules:
         - alert: CnpgPrimaryDown
           expr: |
-            count by (namespace, cluster) (label_replace(cnpg_cluster_spec_instances{namespace!="dr-verify"}, "cluster", "$1", "cnpg_cluster", "(.+)"))
+            count by (namespace, cluster) (label_replace(cnpg_cluster_spec_instances{namespace!="dr-verify",cnpg_cluster!~".+-restore"}, "cluster", "$1", "cnpg_cluster", "(.+)"))
             unless on (namespace, cluster)
             count by (namespace, cluster) (label_replace(cnpg_pg_replication_in_recovery{namespace!="dr-verify"} == 0, "cluster", "$1", "pod", "(.+)-[0-9]+"))
           for: 2m
@@ -96,6 +96,22 @@ spec:
             summary: "CNPG replication lag >30s: {{ $labels.namespace }}/{{ $labels.cluster }}"
             description: "Replica lagging primary by {{ $value }}s — failover would lose recent writes."
             action: "kubectl cnpg status {{ $labels.cluster }} -n {{ $labels.namespace }}; check replica WAL apply + Ceph IO pressure on the replica's PVC."
+
+        - alert: RestoreTestFailing
+          expr: |
+            restoretest_passed == 0
+            or (time() - restoretest_last_success_timestamp_seconds) > 129600
+            or absent(restoretest_last_success_timestamp_seconds)
+          for: 30m
+          labels:
+            severity: warning
+            component: cnpg
+          annotations:
+            runbook_url: "https://github.com/Tim275/talos-homelab/blob/main/docs/runbooks/data.md#restoretestfailing"
+            dashboard_url: "/d/cnpg-postgres"
+            summary: "Restore-Test {{ $labels.name }} ohne Erfolg"
+            description: "Das Backup liess sich nicht zurueckspielen, Daten fehlen, oder der Test laeuft seit 36h nicht."
+            action: "kubectl get restoretests -A; kubectl -n restoretest-operator logs deploy/restoretest-operator"
 
         - alert: CNPGBackupNeverRan
           expr: |

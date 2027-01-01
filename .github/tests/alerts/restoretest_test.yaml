@@ -1,0 +1,41 @@
+rule_files:
+  - .rules.generated.yaml
+evaluation_interval: 1m
+tests:
+  # bestanden bleibt still, durchgefallen feuert
+  - interval: 1m
+    input_series:
+      - series: 'restoretest_passed{exported_namespace="postgres",name="n8n"}'
+        values: '1x59 0x60'
+      - series: 'restoretest_last_success_timestamp_seconds{exported_namespace="postgres",name="n8n"}'
+        values: '0x120'
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing",alertname="RestoreTestFailing"})
+        eval_time: 59m
+        exp_samples: []
+      - expr: count by (alertname) (ALERTS{alertstate="firing",alertname="RestoreTestFailing"})
+        eval_time: 91m
+        exp_samples: [{labels: '{alertname="RestoreTestFailing"}', value: 1}]
+
+  # Erfolg aelter als 36h
+  - interval: 1m
+    input_series:
+      - series: 'restoretest_passed{exported_namespace="postgres",name="n8n"}'
+        values: '1x2400'
+      - series: 'restoretest_last_success_timestamp_seconds{exported_namespace="postgres",name="n8n"}'
+        values: '0x2400'
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing",alertname="RestoreTestFailing"})
+        eval_time: 36h
+        exp_samples: []
+      - expr: count by (alertname) (ALERTS{alertstate="firing",alertname="RestoreTestFailing"})
+        eval_time: 37h
+        exp_samples: [{labels: '{alertname="RestoreTestFailing"}', value: 1}]
+
+  # Operator weg
+  - interval: 1m
+    input_series: []
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing",alertname="RestoreTestFailing"})
+        eval_time: 31m
+        exp_samples: [{labels: '{alertname="RestoreTestFailing"}', value: 1}]
