@@ -31,3 +31,50 @@ spec:
               protocol: TCP
     - fromEntities:
         - host
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: nextcloud-egress-lock
+  namespace: nextcloud
+spec:
+  endpointSelector: {}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: nextcloud
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: mariadb
+      toPorts:
+        - ports:
+            - port: "3306"
+              protocol: TCP
+    # keycloak, by its public name
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: gateway
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 100.64.0.0/10
+            - 169.254.0.0/16
+            - 172.16.0.0/12
+            - 192.168.0.0/16
+      toPorts:
+        - ports:
+            - port: "80"
+              protocol: TCP
+            - port: "443"
+              protocol: TCP

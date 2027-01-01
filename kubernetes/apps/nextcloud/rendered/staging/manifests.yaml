@@ -144,6 +144,8 @@ data:
       'default_phone_region' => 'DE',
       'default_timezone' => 'Europe/Berlin',
       'maintenance_window_start' => 1,
+      // cloudflare rejects requests over 100 MB
+      'files.chunked_upload.max_size' => 50 * 1024 * 1024,
       'log_type' => 'errorlog',
       'loglevel' => 2,
       'preview_max_x' => 2048,
@@ -352,6 +354,8 @@ data:
     fi
     php occ config:app:set user_saml type --value=saml
     php occ config:app:set user_saml general-allow_multiple_user_back_ends --value=0
+    # everyone signs in with SAML, break glass: occ user:enable local-admin
+    php occ user:disable local-admin
     php occ background:cron
     php occ db:add-missing-indices --no-interaction
 kind: ConfigMap
@@ -452,8 +456,8 @@ spec:
   template:
     metadata:
       annotations:
-        hooks-hash: c6687d0cc8fff69d3190f6bd921a8982001ab922e0fe111a4b209d95a40254f8
-        nextcloud-config-hash: 0d7cecec2f1ebd688213fa980a1de5e09814bccea1c212d702ae4412a1e3e429
+        hooks-hash: b2df36f1fc6efe7476c8760bd039176e50fd6e929c92599ab27d077c17bed4b1
+        nextcloud-config-hash: 2c6522424f8437a07b85ca402b440248f3aee59555666e8923191b5789caef00
         php-config-hash: deda0a7e6c01009da1bbffc4c65a6ecca39b2b0d3a35f708a5875bd41ffd09c7
       labels:
         app.kubernetes.io/component: app
@@ -897,6 +901,52 @@ spec:
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
+  name: nextcloud-egress-lock
+  namespace: nextcloud
+spec:
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        io.kubernetes.pod.namespace: kube-system
+        k8s-app: kube-dns
+    toPorts:
+    - ports:
+      - port: "53"
+        protocol: UDP
+      - port: "53"
+        protocol: TCP
+  - toEndpoints:
+    - matchLabels:
+        io.kubernetes.pod.namespace: nextcloud
+  - toEndpoints:
+    - matchLabels:
+        io.kubernetes.pod.namespace: mariadb
+    toPorts:
+    - ports:
+      - port: "3306"
+        protocol: TCP
+  - toEndpoints:
+    - matchLabels:
+        io.kubernetes.pod.namespace: gateway
+  - toCIDRSet:
+    - cidr: 0.0.0.0/0
+      except:
+      - 10.0.0.0/8
+      - 100.64.0.0/10
+      - 169.254.0.0/16
+      - 172.16.0.0/12
+      - 192.168.0.0/16
+    toPorts:
+    - ports:
+      - port: "80"
+        protocol: TCP
+      - port: "443"
+        protocol: TCP
+  endpointSelector: {}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
   name: nextcloud-lock
   namespace: nextcloud
 spec:
@@ -927,6 +977,21 @@ spec:
         protocol: TCP
   - fromEntities:
     - host
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: nextcloud-storage-egress
+  namespace: nextcloud
+spec:
+  egress:
+  - toCIDR:
+    - 192.168.0.59/32
+    toPorts:
+    - ports:
+      - port: "7443"
+        protocol: TCP
+  endpointSelector: {}
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
@@ -1034,7 +1099,7 @@ apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   annotations:
-    gethomepage.dev/description: Files, photos and calendar (VPN-only via NetBird)
+    gethomepage.dev/description: Files, photos and calendar
     gethomepage.dev/enabled: "true"
     gethomepage.dev/group: Apps
     gethomepage.dev/href: https://nextcloud.staging.timourhomelab.org/
