@@ -1,0 +1,29 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: restoretest-operator-pods
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [pods]
+  matchConditions:
+    - name: by-the-operator
+      expression: request.userInfo.username == 'system:serviceaccount:restoretest-operator:restoretest-operator'
+  validations:
+    - expression: >-
+        has(namespaceObject.metadata.labels) &&
+        'restoretest.timourhomelab.org/uid' in namespaceObject.metadata.labels &&
+        namespaceObject.metadata.labels[?'pod-security.kubernetes.io/enforce'] == optional.of('baseline')
+      message: the operator may create pods in scratch namespaces only
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: restoretest-operator-pods
+spec:
+  policyName: restoretest-operator-pods
+  validationActions: [Deny]
