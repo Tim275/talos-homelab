@@ -12,6 +12,28 @@ rules:
   - apiGroups: [storage.k8s.io]
     resources: [storageclasses]
     verbs: [get]
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, list, create]
+  - apiGroups: [""]
+    resources: [namespaces]
+    resourceNames:
+      - volumes-apps-restore-forgejo
+      - volumes-apps-restore-nextcloud
+      - volumes-apps-restore-pgadmin
+      - volumes-apps-restore-uptime-kuma
+      - volumes-grafana-restore-grafana
+      - locked-restore-drova
+      - locked-restore-keycloak
+      - locked-restore-n8n
+      - objects-restore-drova
+    verbs: [delete]
+  - apiGroups: [""]
+    resources: [persistentvolumes]
+    verbs: [list, patch]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -43,12 +65,20 @@ rules:
     verbs: [update]
   - apiGroups: [postgresql.cnpg.io]
     resources: [clusters]
-    verbs: [get, list, watch, create, delete]
+    verbs: [get, create]
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    resourceNames: [all-databases-restore]
+    verbs: [delete]
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [databases]
+    verbs: [list]
   - apiGroups: [networking.k8s.io]
     resources: [networkpolicies]
     verbs: [get, create]
   - apiGroups: [""]
     resources: [pods/exec]
+    resourceNames: [all-databases-restore-1]
     verbs: [get, create]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -56,6 +86,106 @@ kind: RoleBinding
 metadata:
   name: restoretest-operator
   namespace: postgres
+subjects:
+  - kind: ServiceAccount
+    name: restoretest-operator
+    namespace: restoretest-operator
+roleRef:
+  kind: Role
+  name: restoretest-operator
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: restoretest-operator
+  namespace: mariadb
+rules:
+  - apiGroups: [restoretest.timourhomelab.org]
+    resources: [restoretests]
+    verbs: [get, list, watch]
+  - apiGroups: [restoretest.timourhomelab.org]
+    resources: [restoretests/status]
+    verbs: [get, update]
+  - apiGroups: [restoretest.timourhomelab.org]
+    resources: [restoretests/finalizers]
+    verbs: [update]
+  - apiGroups: [k8s.mariadb.com]
+    resources: [mariadbs]
+    verbs: [get, create]
+  - apiGroups: [k8s.mariadb.com]
+    resources: [mariadbs]
+    resourceNames: [all-databases-restore]
+    verbs: [delete]
+  - apiGroups: [k8s.mariadb.com]
+    resources: [physicalbackups]
+    verbs: [get]
+  - apiGroups: [k8s.mariadb.com]
+    resources: [databases]
+    verbs: [list]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, create]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    resourceNames: [all-databases-restore-0]
+    verbs: [get, create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: restoretest-operator
+  namespace: mariadb
+subjects:
+  - kind: ServiceAccount
+    name: restoretest-operator
+    namespace: restoretest-operator
+roleRef:
+  kind: Role
+  name: restoretest-operator
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: restoretest-operator
+  namespace: velero
+rules:
+  - apiGroups: [restoretest.timourhomelab.org]
+    resources: [restoretests]
+    verbs: [get, list, watch, update]
+  - apiGroups: [restoretest.timourhomelab.org]
+    resources: [restoretests/status]
+    verbs: [get, update]
+  - apiGroups: [restoretest.timourhomelab.org]
+    resources: [restoretests/finalizers]
+    verbs: [update]
+  - apiGroups: [velero.io]
+    resources: [schedules]
+    verbs: [get]
+  - apiGroups: [velero.io]
+    resources: [backups, datauploads, podvolumebackups]
+    verbs: [list]
+  - apiGroups: [velero.io]
+    resources: [restores]
+    verbs: [get, create]
+  - apiGroups: [velero.io]
+    resources: [restores]
+    resourceNames:
+      - volumes-apps-restore
+      - volumes-grafana-restore
+      - locked-restore
+      - objects-restore
+    verbs: [delete]
+  - apiGroups: [velero.io]
+    resources: [datadownloads]
+    verbs: [list, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: restoretest-operator
+  namespace: velero
 subjects:
   - kind: ServiceAccount
     name: restoretest-operator

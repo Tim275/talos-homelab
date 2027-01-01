@@ -15,9 +15,6 @@ spec:
   scope: Namespaced
   versions:
   - additionalPrinterColumns:
-    - jsonPath: .spec.database
-      name: Database
-      type: string
     - jsonPath: .status.conditions[?(@.type=="Verified")].reason
       name: Result
       type: string
@@ -30,6 +27,10 @@ spec:
     - jsonPath: .status.lastSuccessTime
       name: Last Success
       type: date
+    - jsonPath: .status.conditions[?(@.type=="Verified")].message
+      name: Message
+      priority: 1
+      type: string
     name: v1alpha1
     schema:
       openAPIV3Schema:
@@ -64,9 +65,26 @@ spec:
                 description: database is where the query runs.
                 minLength: 1
                 type: string
+              namespaces:
+                description: |-
+                  namespaces to restore from the backup of veleroSchedule, by default all that it includes.
+                  A schedule for the whole cluster needs them.
+                items:
+                  maxLength: 63
+                  minLength: 1
+                  type: string
+                maxItems: 64
+                minItems: 1
+                type: array
+                x-kubernetes-list-type: set
+              physicalBackup:
+                description: physicalBackup is the PhysicalBackup of the mariadb-operator,
+                  in the same namespace, that is restored.
+                minLength: 1
+                type: string
               query:
-                description: query returns one number. The test passes if it is at
-                  least 1.
+                description: query is an additional check. It returns one number,
+                  which must be at least 1.
                 minLength: 1
                 type: string
               schedule:
@@ -75,14 +93,28 @@ spec:
                 type: string
               storageClass:
                 description: |-
-                  storageClass of the scratch cluster, by default the one of the source. It must have
+                  storageClass of the scratch database, by default the one of the source. It must have
                   reclaimPolicy Delete, otherwise every test leaves a volume behind.
                 type: string
-            required:
-            - cluster
-            - database
-            - query
+              veleroSchedule:
+                description: veleroSchedule is the Schedule of Velero, in the same
+                  namespace, whose last backup is restored.
+                minLength: 1
+                type: string
             type: object
+            x-kubernetes-validations:
+            - message: set one of cluster, physicalBackup and veleroSchedule
+              rule: '[has(self.cluster), has(self.physicalBackup), has(self.veleroSchedule)].exists_one(x,
+                x)'
+            - message: create a new RestoreTest for another kind of backup
+              rule: has(self.cluster) == has(oldSelf.cluster) && has(self.physicalBackup)
+                == has(oldSelf.physicalBackup)
+            - message: veleroSchedule goes with neither query nor storageClass
+              rule: '!has(self.veleroSchedule) || !(has(self.query) || has(self.storageClass))'
+            - message: namespaces needs veleroSchedule
+              rule: has(self.veleroSchedule) || !has(self.namespaces)
+            - message: set database and query together
+              rule: has(self.database) == has(self.query)
           status:
             description: status defines the observed state of RestoreTest
             properties:
@@ -145,6 +177,28 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              databases:
+                description: databases are the ones found in the backup.
+                items:
+                  description: DatabaseStatus is what the backup holds of one database.
+                  properties:
+                    name:
+                      type: string
+                    rows:
+                      format: int64
+                      type: integer
+                    tables:
+                      format: int64
+                      type: integer
+                  required:
+                  - name
+                  - rows
+                  - tables
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               lastRunTime:
                 description: lastRunTime is when the last test ended.
                 format: date-time
@@ -153,9 +207,32 @@ spec:
                 format: date-time
                 type: string
               restoreDuration:
-                description: restoreDuration is the time until the restored cluster
-                  was ready.
+                description: restoreDuration is the time until the scratch copy was
+                  ready.
                 type: string
+              volumes:
+                description: volumes are the ones restored by Velero.
+                items:
+                  description: VolumeStatus is what the backup holds of one volume
+                    claim.
+                  properties:
+                    bytes:
+                      format: int64
+                      type: integer
+                    name:
+                      type: string
+                    namespace:
+                      type: string
+                  required:
+                  - bytes
+                  - name
+                  - namespace
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - namespace
+                - name
+                x-kubernetes-list-type: map
             type: object
         required:
         - spec

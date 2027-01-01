@@ -63,7 +63,7 @@ kubectl cnpg backup <cluster> -n <ns> -m plugin --plugin-name barman-cloud.cloud
 
 ## RestoreTestFailing
 
-Das Backup liess sich nicht zurückspielen, die Abfrage fand keine Daten, oder der Test lief seit 36 h nicht. Der Grund steht in `Verified`.
+Das Backup liess sich nicht zurückspielen, eine Datenbank oder ein Volume fehlt, ist leer oder beschädigt, oder der Test lief seit 36 h nicht. Der Grund steht in `Verified`.
 
 ```bash
 kubectl get restoretests -A
