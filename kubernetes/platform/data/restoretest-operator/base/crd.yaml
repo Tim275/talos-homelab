@@ -21,6 +21,9 @@ spec:
     - jsonPath: .status.restoreDuration
       name: Duration
       type: string
+    - jsonPath: .status.backupTime
+      name: Backup Age
+      type: date
     - jsonPath: .status.lastRunTime
       name: Last Run
       type: date
@@ -65,6 +68,14 @@ spec:
                 description: database is where the query runs.
                 minLength: 1
                 type: string
+              maxBackupAge:
+                description: |-
+                  maxBackupAge fails the test if the backup is older, for example 26h. Without it the age is only reported.
+                  For PostgreSQL the last base backup counts, not the WAL after it.
+                type: string
+                x-kubernetes-validations:
+                - message: must be at least 1m
+                  rule: duration(self) >= duration('1m')
               namespaces:
                 description: |-
                   namespaces to restore from the backup of veleroSchedule, by default all that it includes.
@@ -96,11 +107,68 @@ spec:
                   storageClass of the scratch database, by default the one of the source. It must have
                   reclaimPolicy Delete, otherwise every test leaves a volume behind.
                 type: string
+              timeout:
+                description: timeout for the restore and the check together, by default
+                  30m.
+                type: string
+                x-kubernetes-validations:
+                - message: must be at least 1m
+                  rule: duration(self) >= duration('1m')
               veleroSchedule:
                 description: veleroSchedule is the Schedule of Velero, in the same
                   namespace, whose last backup is restored.
                 minLength: 1
                 type: string
+              volumeChecks:
+                description: volumeChecks look into restored volumes, each in a pod
+                  of its own.
+                items:
+                  description: |-
+                    VolumeCheck runs a command on the restored copy of a volume. The check passes if the command exits with 0.
+                    The pod has the copy at /data, no network and no rights in the cluster.
+                  properties:
+                    claim:
+                      description: claim is the name of the volume claim.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                    command:
+                      description: command to run. The end of its output is in the
+                        result if it fails.
+                      items:
+                        type: string
+                      minItems: 1
+                      type: array
+                      x-kubernetes-list-type: atomic
+                    image:
+                      description: image with the command.
+                      minLength: 1
+                      type: string
+                    namespace:
+                      description: namespace of the volume claim in the source.
+                      maxLength: 63
+                      minLength: 1
+                      type: string
+                    runAsUser:
+                      description: runAsUser is the id of the user who may read the
+                        files.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                  required:
+                  - claim
+                  - command
+                  - image
+                  - namespace
+                  - runAsUser
+                  type: object
+                maxItems: 64
+                minItems: 1
+                type: array
+                x-kubernetes-list-map-keys:
+                - namespace
+                - claim
+                x-kubernetes-list-type: map
             type: object
             x-kubernetes-validations:
             - message: set one of cluster, physicalBackup and veleroSchedule
@@ -113,11 +181,17 @@ spec:
               rule: '!has(self.veleroSchedule) || !(has(self.query) || has(self.storageClass))'
             - message: namespaces needs veleroSchedule
               rule: has(self.veleroSchedule) || !has(self.namespaces)
+            - message: volumeChecks needs veleroSchedule
+              rule: has(self.veleroSchedule) || !has(self.volumeChecks)
             - message: set database and query together
               rule: has(self.database) == has(self.query)
           status:
             description: status defines the observed state of RestoreTest
             properties:
+              backupTime:
+                description: backupTime is when the backup was started.
+                format: date-time
+                type: string
               conditions:
                 items:
                   description: Condition contains details for one aspect of the current
