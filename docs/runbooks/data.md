@@ -61,6 +61,18 @@ kubectl cnpg backup <cluster> -n <ns> -m plugin --plugin-name barman-cloud.cloud
   ```
   `endWal` größer als `last_archived_wal` → nicht wiederherstellbar.
 
+## RestoreTestFailing
+
+Das Backup liess sich nicht zurückspielen, die Abfrage fand keine Daten, oder der Test lief seit 36 h nicht. Der Grund steht in `Verified`.
+
+```bash
+kubectl get restoretests -A
+kubectl -n <ns> describe restoretest <name>
+kubectl -n restoretest-operator logs deploy/restoretest-operator
+```
+
+Neu starten: RestoreTest löschen, Argo CD legt ihn wieder an.
+
 ## KafkaOfflinePartitions
 
 Partitionen ohne Leader. Sie sind weder les- noch schreibbar.

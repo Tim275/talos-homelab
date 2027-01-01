@@ -43,6 +43,7 @@ PROD_ONLY = {
     "coredns": "addresses of the cluster network",
     "gateway": "node names",
     "elasticsearch": "node names",
+    "restoretest-operator": "restores onto rook-ceph",
 }
 STAGING_ONLY = {"local-path": "block storage instead of rook-ceph"}
 PLAIN_FOLDERS = {"customers": "one file per order, a shared list would make parallel orders conflict"}
