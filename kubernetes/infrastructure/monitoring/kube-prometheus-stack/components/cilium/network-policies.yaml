@@ -44,10 +44,31 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: prometheus
-  # open until callers are measured (hubble_policy_verdicts_total)
   ingress:
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: monitoring
+    - fromEndpoints:
+        - matchExpressions:
+            - key: io.kubernetes.pod.namespace
+              operator: In
+              values:
+                - arc-runners
+                - argo-rollouts
+                - gateway
+                - grafana
+                - keda
+                - opentelemetry
+        - matchLabels:
+            io.kubernetes.pod.namespace: istio-system
+            app.kubernetes.io/name: kiali
+      toPorts:
+        - ports:
+            - port: "9090"
+              protocol: TCP
     - fromEntities:
-        - all
+        - host
+        - kube-apiserver
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -58,8 +79,22 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: alertmanager
-  # open until callers are measured (hubble_policy_verdicts_total)
   ingress:
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: monitoring
+    - fromEndpoints:
+        - matchExpressions:
+            - key: io.kubernetes.pod.namespace
+              operator: In
+              values:
+                - gateway
+                - grafana
+      toPorts:
+        - ports:
+            - port: "9093"
+              protocol: TCP
     - fromEntities:
-        - all
+        - host
+        - kube-apiserver
 #
