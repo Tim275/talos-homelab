@@ -1,7 +1,7 @@
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
-  name: restoretest-operator-pods
+  name: restoretest-operator
 spec:
   failurePolicy: Fail
   matchConstraints:
@@ -10,20 +10,31 @@ spec:
         apiVersions: [v1]
         operations: [CREATE]
         resources: [pods]
+      - apiGroups: [networking.k8s.io]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [networkpolicies]
   matchConditions:
     - name: by-the-operator
       expression: request.userInfo.username == 'system:serviceaccount:restoretest-operator:restoretest-operator'
-  validations:
-    - expression: >-
+  variables:
+    - name: scratch
+      expression: >-
         has(namespaceObject.metadata.labels) &&
         'restoretest.timourhomelab.org/uid' in namespaceObject.metadata.labels &&
         namespaceObject.metadata.labels[?'pod-security.kubernetes.io/enforce'] == optional.of('baseline')
+  validations:
+    - expression: request.resource.resource != 'pods' || variables.scratch
       message: the operator may create pods in scratch namespaces only
+    - expression: >-
+        request.resource.resource != 'networkpolicies' || variables.scratch ||
+        request.namespace in ['mariadb', 'postgres']
+      message: the operator may create network policies in scratch and database namespaces only
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
-  name: restoretest-operator-pods
+  name: restoretest-operator
 spec:
-  policyName: restoretest-operator-pods
+  policyName: restoretest-operator
   validationActions: [Deny]
