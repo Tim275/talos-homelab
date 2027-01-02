@@ -161,7 +161,7 @@ data:
               action: "Loki: {source=\"talos\", node=\"{{ $labels.node }}\"} |~ \"SIGKILL to cgroup|Killed process\" zeigt Pod-UID oder Prozess. Dann kubectl top pods -A --sort-by=memory."
 
           - alert: LogsPanicDetected
-            expr: 'label_replace(sum by (namespace, pod) (count_over_time({namespace=~".+", pod!~"loki.*"} |~ "(?i)(panic:|fatal error:|runtime error:)" [30m])) > 5, "tenant", "$1", "namespace", "(drova)")'
+            expr: 'label_replace(sum by (namespace, pod) (count_over_time({namespace=~".+", pod!~"loki.*"} |~ "(?i)(panic:|fatal error:|runtime error:)" != "<panic: value method" [30m])) > 5, "tenant", "$1", "namespace", "(drova)")'
             for: 10m
             labels: {severity: warning, component: platform, source: loki}
             annotations:
@@ -171,7 +171,7 @@ data:
 
           - alert: LogsArgoCDSyncFailure
             expr: 'sum by (pod) (count_over_time({namespace="argocd"} |~ "(?i)(ComparisonError|failed to sync|rpc error.*repo)" [15m])) > 3'
-            for: 10m
+            for: 20m
             labels: {severity: warning, component: platform, source: loki}
             annotations:
               summary: "ArgoCD kann nicht synchronisieren ({{ $value }} in 15min)"
@@ -187,7 +187,7 @@ data:
                   > 3 * (sum by (namespace, container) (count_over_time({namespace=~".+", pod!~"loki.*"} | json | __error__="" | level=~"(?i)error" [10m] offset 1d))
                     or sum by (namespace, container) (count_over_time({namespace=~".+", pod!~"loki.*"} | json | __error__="" | level=~"(?i)error" [10m])) * 0)),
                 "tenant", "$1", "namespace", "(drova)")
-            for: 5m
+            for: 15m
             labels: {severity: warning, component: platform, source: loki}
             annotations:
               summary: "Fehler-Sprung in {{ $labels.namespace }}/{{ $labels.container }} ({{ $value }} in 10min)"
@@ -196,7 +196,7 @@ data:
 
           - alert: LogsVolumeSpike
             expr: 'sum by (namespace, pod) (count_over_time({namespace=~".+", namespace!="velero"}[10m])) > 80000'
-            for: 5m
+            for: 15m
             labels: {severity: warning, component: platform, source: loki}
             annotations:
               summary: "{{ $labels.namespace }} loggt {{ $value }} Zeilen in 10min"
@@ -208,7 +208,7 @@ data:
         rules:
           - alert: LogsDatabaseLoginFailure
             expr: 'sum by (namespace, pod) (count_over_time({namespace=~"postgres|drova|n8n|keycloak|cnpg-system"} |~ "server login has been failing|password authentication failed" [10m])) > 20'
-            for: 2m
+            for: 15m
             labels: {severity: warning, component: data, source: loki}
             annotations:
               summary: "Anwendung kommt nicht an ihre DB ({{ $labels.namespace }}, {{ $value }} in 10min)"
@@ -230,7 +230,7 @@ data:
         rules:
           - alert: LogsNoHealthyUpstream
             expr: 'sum by (pod) (count_over_time({namespace="gateway"} |~ "no_healthy_upstream|upstream_reset_before_response_started" [10m])) > 5'
-            for: 5m
+            for: 15m
             labels: {severity: warning, component: network, source: loki}
             annotations:
               summary: "Envoy findet keinen gesunden Upstream ({{ $value }} in 10min)"
@@ -239,7 +239,7 @@ data:
 
           - alert: LogsMeshRedirectionLost
             expr: 'sum by (pod) (count_over_time({namespace="istio-system", pod=~"ztunnel.*"} |= "Connection refused" |= "dst.workload=" [10m])) > 20'
-            for: 5m
+            for: 15m
             labels: {severity: warning, component: network, source: loki}
             annotations:
               summary: "ztunnel erreicht Ziel-Pods nicht ({{ $value }} in 10min)"

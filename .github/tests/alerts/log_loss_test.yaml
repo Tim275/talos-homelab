@@ -26,3 +26,17 @@ tests:
       - expr: count by (component_id) (ALERTS{alertname="VectorSinkDroppingEvents",alertstate="firing"})
         eval_time: 30m
         exp_samples: [{labels: '{component_id="vector_aggregator buffer"}', value: 1}]
+  # einmaliger Aussetzer bleibt still, dauerhafter Verlust meldet
+  - interval: 1m
+    input_series:
+      - series: 'loki_canary_missing_entries_total{pod="canary-a"}'
+        values: '0x5 10x60'
+      - series: 'loki_canary_missing_entries_total{pod="canary-b"}'
+        values: '0x5 10+10x60'
+    promql_expr_test:
+      - expr: count by (pod) (ALERTS{alertname="LokiCanaryEntriesMissing",alertstate="firing"})
+        eval_time: 18m
+        exp_samples: []
+      - expr: max by (pod) (max_over_time(ALERTS{alertname="LokiCanaryEntriesMissing",alertstate="firing"}[60m]))
+        eval_time: 60m
+        exp_samples: [{labels: '{pod="canary-b"}', value: 1}]
