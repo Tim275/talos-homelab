@@ -1,6 +1,6 @@
 FROM mcr.microsoft.com/devcontainers/base:ubuntu-24.04@sha256:d94c97dd9cacf183d0a6fd12a8e87b526e9e928307674ae9c94139139c0c6eae
 
-COPY --from=jdxcode/mise@sha256:e93fca4eaebca5204c284fb9b97e139154cc588829c9eb3ce86caab562fc3864 /usr/local/bin/mise /usr/local/bin/
+COPY --from=jdxcode/mise@sha256:6b37bbea1a9a63e9df99abb98b419190e7efcef27355d559b4183edc2be1e009 /usr/local/bin/mise /usr/local/bin/
 
 # Install Cilium CLI (funktioniert für ARM und x86_64)
 ARG CILIUM_CLI_VERSION="v0.18.5"
